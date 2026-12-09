@@ -129,4 +129,61 @@ TEST_F(QodHandlerRestTest, OtherCreateFailuresKeepTheir400) {
     EXPECT_EQ(nlohmann::json::parse(response.body).at("code"), "INVALID_ARGUMENT");
 }
 
+// A field of the wrong type is the client's error, CAMARA's 400 INVALID_ARGUMENT: "Client specified an invalid
+// argument, request body or query param."
+class WrongFieldTypeTest : public QodHandlerRestTest {
+protected:
+    // Expects 400 INVALID_ARGUMENT, with a message that names @p field when it is not empty.
+    static void expect_invalid_argument(const HttpServerResponse& response, const std::string& field) {
+        ASSERT_EQ(response.status_code, 400) << response.body;
+        auto error = nlohmann::json::parse(response.body);
+        EXPECT_EQ(error.at("code"), "INVALID_ARGUMENT");
+        EXPECT_NE(error.at("message").get<std::string>().find(field), std::string::npos) << error.dump();
+    }
+
+    HttpServerResponse create_with(const std::string& field, const nlohmann::json& value) {
+        auto body = nlohmann::json::parse(create_body());
+        body[field] = value;
+        return create(body.dump());
+    }
+};
+
+TEST_F(WrongFieldTypeTest, DurationAsTextIsAnswered400) {
+    expect_invalid_argument(create_with("duration", "600"), "duration");
+}
+
+TEST_F(WrongFieldTypeTest, QosProfileAsNumberIsAnswered400) {
+    expect_invalid_argument(create_with("qosProfile", 5), "qosProfile");
+}
+
+TEST_F(WrongFieldTypeTest, DeviceAsTextIsAnswered400) {
+    expect_invalid_argument(create_with("device", "198.51.100.7"), "device");
+}
+
+TEST_F(WrongFieldTypeTest, NestedFieldOfTheWrongTypeIsAnswered400) {
+    expect_invalid_argument(create_with("device", {{"phoneNumber", 34600000041}}), "");
+}
+
+TEST_F(WrongFieldTypeTest, BodyThatIsNotAnObjectIsAnswered400) {
+    expect_invalid_argument(create("[]"), "");
+}
+
+TEST_F(WrongFieldTypeTest, AdditionalDurationAsTextIsAnswered400) {
+    auto session_id = create_with_status(QosStatus::AVAILABLE);
+
+    auto response = send("POST", std::string(kSessions) + "/" + session_id + "/extend",
+                         R"({"requestedAdditionalDuration": "60"})", "qod_extend_session",
+                         std::string(kSessionPattern) + "/extend", &af::qod::QodHandler::handle_extend_session);
+
+    expect_invalid_argument(response, "requestedAdditionalDuration");
+}
+
+TEST_F(WrongFieldTypeTest, RetrieveWithDeviceAsTextIsAnswered400) {
+    auto response = send("POST", "/quality-on-demand/v1/retrieve-sessions", R"({"device": "198.51.100.7"})",
+                         "qod_retrieve_sessions", "/quality-on-demand/v1/retrieve-sessions",
+                         &af::qod::QodHandler::handle_retrieve_sessions);
+
+    expect_invalid_argument(response, "device");
+}
+
 } // namespace

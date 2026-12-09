@@ -10,10 +10,46 @@
 #include <regex>
 #include <chrono>
 #include <iomanip>
+#include <initializer_list>
 #include <variant>
 
 namespace af {
 namespace qod {
+
+namespace {
+
+enum class JsonType { STRING, INTEGER, OBJECT };
+
+/**
+ * @brief Checks that @p body is a JSON object and that each of @p fields it has is of the API's type
+ * @return An error message naming the first field of another type, for a 400 INVALID_ARGUMENT
+ * @details Read with the wrong type, a field throws nlohmann::json::type_error deep in the parsing,
+ * where its name is lost. A null field counts as absent, as the parse_* functions treat it.
+ */
+std::optional<std::string> check_field_types(const nlohmann::json& body,
+                                             std::initializer_list<std::pair<const char*, JsonType>> fields) {
+    if (!body.is_object()) {
+        return "The request body must be a JSON object";
+    }
+    for (const auto& [name, type] : fields) {
+        auto it = body.find(name);
+        if (it == body.end() || it->is_null()) {
+            continue;
+        }
+        if (type == JsonType::STRING && !it->is_string()) {
+            return std::string(name) + " must be a string";
+        }
+        if (type == JsonType::INTEGER && !it->is_number_integer()) {
+            return std::string(name) + " must be an integer";
+        }
+        if (type == JsonType::OBJECT && !it->is_object()) {
+            return std::string(name) + " must be an object";
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
 
 QodHandler::QodHandler(std::shared_ptr<QodSessionManager> session_manager) : session_manager_(session_manager) {
     // Setup logger
@@ -50,6 +86,18 @@ af::communication::MessagePtr QodHandler::handle_create_session(const af::commun
         auto request_json = nlohmann::json::parse(payload_str);
 
         logger_->debug("Create session request: {}", request_json.dump());
+
+        auto type_error = check_field_types(request_json, {{"device", JsonType::OBJECT},
+                                                           {"applicationServer", JsonType::OBJECT},
+                                                           {"devicePorts", JsonType::OBJECT},
+                                                           {"applicationServerPorts", JsonType::OBJECT},
+                                                           {"qosProfile", JsonType::STRING},
+                                                           {"duration", JsonType::INTEGER},
+                                                           {"sink", JsonType::STRING},
+                                                           {"sinkCredential", JsonType::OBJECT}});
+        if (type_error) {
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, *type_error, context.correlation_id);
+        }
 
         // Create session request
         af::common::qod::CreateSessionRequest request;
@@ -166,9 +214,14 @@ af::communication::MessagePtr QodHandler::handle_create_session(const af::commun
         logger_->error("JSON parse error: {}", e.what());
         return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Invalid JSON in request body",
                                      context.correlation_id);
+    } catch (const nlohmann::json::type_error& e) {
+        // A nested field of the wrong type, below the fields check_field_types() covers
+        logger_->error("JSON type error: {}", e.what());
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "A field in the request body has the wrong type",
+                                     context.correlation_id);
     } catch (const std::exception& e) {
         logger_->error("Error handling create session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
+        return create_error_response(500, ErrorCode::INTERNAL, "Internal server error", context.correlation_id);
     }
 }
 
@@ -202,7 +255,7 @@ af::communication::MessagePtr QodHandler::handle_get_session(const af::communica
         return create_success_response(response_json, 200, context.correlation_id);
     } catch (const std::exception& e) {
         logger_->error("Error handling get session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
+        return create_error_response(500, ErrorCode::INTERNAL, "Internal server error", context.correlation_id);
     }
 }
 
@@ -239,7 +292,7 @@ af::communication::MessagePtr QodHandler::handle_delete_session(const af::commun
         return response;
     } catch (const std::exception& e) {
         logger_->error("Error handling delete session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
+        return create_error_response(500, ErrorCode::INTERNAL, "Internal server error", context.correlation_id);
     }
 }
 
@@ -260,6 +313,11 @@ af::communication::MessagePtr QodHandler::handle_extend_session(const af::commun
         auto request_json = nlohmann::json::parse(payload_str);
 
         logger_->debug("Extend session request: {}", request_json.dump());
+
+        auto type_error = check_field_types(request_json, {{"requestedAdditionalDuration", JsonType::INTEGER}});
+        if (type_error) {
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, *type_error, context.correlation_id);
+        }
 
         // Create extension request
         af::common::qod::ExtendSessionDurationRequest request;
@@ -317,9 +375,14 @@ af::communication::MessagePtr QodHandler::handle_extend_session(const af::commun
         logger_->error("JSON parse error: {}", e.what());
         return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Invalid JSON in request body",
                                      context.correlation_id);
+    } catch (const nlohmann::json::type_error& e) {
+        // A nested field of the wrong type, below the fields check_field_types() covers
+        logger_->error("JSON type error: {}", e.what());
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "A field in the request body has the wrong type",
+                                     context.correlation_id);
     } catch (const std::exception& e) {
         logger_->error("Error handling extend session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
+        return create_error_response(500, ErrorCode::INTERNAL, "Internal server error", context.correlation_id);
     }
 }
 
@@ -338,6 +401,11 @@ af::communication::MessagePtr QodHandler::handle_retrieve_sessions(const af::com
         // Handle optional body for device specification
         if (!payload_str.empty()) {
             auto request_json = nlohmann::json::parse(payload_str);
+
+            auto type_error = check_field_types(request_json, {{"device", JsonType::OBJECT}});
+            if (type_error) {
+                return create_error_response(400, ErrorCode::INVALID_ARGUMENT, *type_error, context.correlation_id);
+            }
 
             if (request_json.contains("device")) {
                 request.device = parse_device(request_json["device"]);
@@ -375,9 +443,14 @@ af::communication::MessagePtr QodHandler::handle_retrieve_sessions(const af::com
         logger_->error("JSON parse error: {}", e.what());
         return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Invalid JSON in request body",
                                      context.correlation_id);
+    } catch (const nlohmann::json::type_error& e) {
+        // A nested field of the wrong type, below the fields check_field_types() covers
+        logger_->error("JSON type error: {}", e.what());
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "A field in the request body has the wrong type",
+                                     context.correlation_id);
     } catch (const std::exception& e) {
         logger_->error("Error handling retrieve sessions: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
+        return create_error_response(500, ErrorCode::INTERNAL, "Internal server error", context.correlation_id);
     }
 }
 
