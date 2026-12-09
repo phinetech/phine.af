@@ -1250,7 +1250,8 @@ nlohmann::json QodSessionManager::build_flow_filters(const af::common::qod::QodS
         }
     }
 
-    // Helper to build a single IPFilterRule flow description
+    // Helper to build a single IPFilterRule flow description; its fields are positional, in the rule's order
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     auto build_desc = [](const std::string& dir, const std::string& src, const std::string& sp, const std::string& dst,
                          const std::string& dp) {
         std::string desc = "permit " + dir + " ip from " + src;

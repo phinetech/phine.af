@@ -12,13 +12,15 @@
 #include <iomanip>
 #include <initializer_list>
 #include <variant>
+#include <cstdint>
+#include <utility>
 
 namespace af {
 namespace qod {
 
 namespace {
 
-enum class JsonType { STRING, INTEGER, OBJECT };
+enum class JsonType : std::uint8_t { STRING, INTEGER, OBJECT };
 
 /**
  * @brief Checks that @p body is a JSON object and that each of @p fields it has is of the API's type
@@ -51,7 +53,8 @@ std::optional<std::string> check_field_types(const nlohmann::json& body,
 
 } // namespace
 
-QodHandler::QodHandler(std::shared_ptr<QodSessionManager> session_manager) : session_manager_(session_manager) {
+QodHandler::QodHandler(std::shared_ptr<QodSessionManager> session_manager)
+    : session_manager_(std::move(session_manager)) {
     // Setup logger
     initializeLogger(spdlog::level::debug);
 

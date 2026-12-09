@@ -44,6 +44,8 @@ protected:
 
     // Sends a request as the REST adapter does: router to message, handler, message to response.
     // Without @p consumer, the request has no api_consumer_id header, so it acts for "default_consumer".
+    // Its arguments are all strings; a test that swaps two of them fails.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     HttpServerResponse send(const std::string& method, const std::string& path, const std::string& body,
                             const std::string& message_type, const std::string& pattern, Handle handle,
                             const std::string& consumer = "") {
@@ -120,7 +122,11 @@ TEST_F(QodHandlerRestTest, DeleteOfAnotherConsumersSessionIsAnswered404) {
 // The session exists, so a failure to release it at the PCF is the server's, not a missing resource.
 TEST_F(QodHandlerRestTest, DeleteThatFailsAtThePcfIsAnswered500Internal) {
     auto session_id = create_with_status(QosStatus::AVAILABLE);
-    auto session = *state_->get_session_by_id(session_id);
+    auto stored = state_->get_session_by_id(session_id);
+    if (!stored) {
+        FAIL() << "the created session is not stored";
+    }
+    auto session = *stored;
     session.pcf_session_id = "pcf-app-session-1"; // no PCF is attached, so releasing it fails
     state_->update_session(session);
 

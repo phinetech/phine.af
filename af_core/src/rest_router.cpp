@@ -15,6 +15,8 @@ namespace af {
 namespace core {
 namespace rest {
 
+// message_type and path_pattern both come from the matched route; distinct types would change the router's interface
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 af::communication::MessagePtr RestRouter::http_request_to_message(const af::communication::HttpRequest& req,
                                                                   const std::string& message_type,
                                                                   const std::string& path_pattern) {
@@ -65,6 +67,7 @@ af::communication::MessagePtr RestRouter::http_request_to_message(const af::comm
 
     return message;
 }
+// NOLINTEND(bugprone-easily-swappable-parameters)
 
 af::communication::HttpServerResponse RestRouter::message_to_http_response(const af::communication::MessagePtr& msg) {
     af::communication::HttpServerResponse response;
@@ -113,6 +116,8 @@ af::communication::HttpServerResponse RestRouter::message_to_http_response(const
     return response;
 }
 
+// The pattern and the path are both URL paths; distinct types would change the router's interface
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::map<std::string, std::string> RestRouter::extract_path_params(const std::string& pattern,
                                                                    const std::string& path) {
     std::map<std::string, std::string> params;

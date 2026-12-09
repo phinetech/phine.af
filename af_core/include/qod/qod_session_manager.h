@@ -22,6 +22,7 @@
 #include <spdlog/spdlog.h>
 #include <unordered_set>
 #include <variant>
+#include <cstdint>
 #include "qod_state_manager.h"
 #include "ue_state_manager.h"
 #include "models/ue_state.h"
@@ -50,7 +51,7 @@ struct QodSessionConfig {
 /**
  * @brief Why QodSessionManager::create_session() created no session
  */
-enum class CreateSessionFailure {
+enum class CreateSessionFailure : std::uint8_t {
     INVALID_QOS_PROFILE,   ///< The profile is not supported
     DURATION_OUT_OF_RANGE, ///< The duration is outside the profile's limits
     NO_PROFILE_MAPPING,    ///< The profile has no QoS mapping
