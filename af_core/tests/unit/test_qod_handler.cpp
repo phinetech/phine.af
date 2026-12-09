@@ -43,9 +43,14 @@ protected:
           handler_(manager_) {}
 
     // Sends a request as the REST adapter does: router to message, handler, message to response.
+    // Without @p consumer, the request has no api_consumer_id header, so it acts for "default_consumer".
     HttpServerResponse send(const std::string& method, const std::string& path, const std::string& body,
-                            const std::string& message_type, const std::string& pattern, Handle handle) {
+                            const std::string& message_type, const std::string& pattern, Handle handle,
+                            const std::string& consumer = "") {
         HttpRequest request{method, path, {{"content-type", "application/json"}}, body};
+        if (!consumer.empty()) {
+            request.headers["api_consumer_id"] = consumer;
+        }
         auto message = router_.http_request_to_message(request, message_type, pattern);
         return router_.message_to_http_response((handler_.*handle)(message));
     }
@@ -55,9 +60,9 @@ protected:
                     &af::qod::QodHandler::handle_create_session);
     }
 
-    HttpServerResponse remove(const std::string& session_id) {
+    HttpServerResponse remove(const std::string& session_id, const std::string& consumer = "") {
         return send("DELETE", std::string(kSessions) + "/" + session_id, "", "qod_delete_session", kSessionPattern,
-                    &af::qod::QodHandler::handle_delete_session);
+                    &af::qod::QodHandler::handle_delete_session, consumer);
     }
 
     // Creates a session and gives it the status the PCF's answer would; returns its sessionId.
@@ -84,6 +89,36 @@ TEST_F(QodHandlerRestTest, DeleteIsAnswered204WithoutBody) {
     EXPECT_EQ(response.status_code, 204);
     EXPECT_TRUE(response.body.empty());
     EXPECT_EQ(response.headers.count("http_status"), 0u);
+}
+
+// CAMARA QoD deleteSession: "404": Generic404, "code: NOT_FOUND"
+TEST_F(QodHandlerRestTest, DeleteOfAnUnknownSessionIsAnswered404) {
+    auto response = remove("3fa85f64-5717-4562-b3fc-2c963f66afa6");
+
+    ASSERT_EQ(response.status_code, 404) << response.body;
+    EXPECT_EQ(nlohmann::json::parse(response.body).at("code"), "NOT_FOUND");
+}
+
+TEST_F(QodHandlerRestTest, DeleteOfAnotherConsumersSessionIsAnswered404) {
+    auto session_id = create_with_status(QosStatus::REQUESTED);
+
+    auto response = remove(session_id, "another-consumer");
+
+    ASSERT_EQ(response.status_code, 404) << response.body;
+    EXPECT_EQ(nlohmann::json::parse(response.body).at("code"), "NOT_FOUND");
+}
+
+// The session exists, so a failure to release it at the PCF is the server's, not a missing resource.
+TEST_F(QodHandlerRestTest, DeleteThatFailsAtThePcfIsAnswered500Internal) {
+    auto session_id = create_with_status(QosStatus::AVAILABLE);
+    auto session = *state_->get_session_by_id(session_id);
+    session.pcf_session_id = "pcf-app-session-1"; // no PCF is attached, so releasing it fails
+    state_->update_session(session);
+
+    auto response = remove(session_id);
+
+    ASSERT_EQ(response.status_code, 500) << response.body;
+    EXPECT_EQ(nlohmann::json::parse(response.body).at("code"), "INTERNAL");
 }
 
 // CAMARA QoD createSession, SessionInConflict409: "code: CONFLICT", "message: Conflict with an existing session for the

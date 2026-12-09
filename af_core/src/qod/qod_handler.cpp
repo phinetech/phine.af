@@ -275,7 +275,11 @@ af::communication::MessagePtr QodHandler::handle_delete_session(const af::commun
         bool deleted = session_manager_->delete_session(session_id, context.api_consumer_id);
 
         if (!deleted) {
-            return create_error_response(400, ErrorCode::NOT_FOUND, "Session deletion failed", context.correlation_id);
+            // Unknown and another consumer's sessions alike, as get_session() hides both (CAMARA QoD deleteSession)
+            if (!session_manager_->get_session(session_id, context.api_consumer_id)) {
+                return create_error_response(404, ErrorCode::NOT_FOUND, "Session not found", context.correlation_id);
+            }
+            return create_error_response(500, ErrorCode::INTERNAL, "Session deletion failed", context.correlation_id);
         }
 
         logger_->info("Session deleted successfully: {}", session_id);
