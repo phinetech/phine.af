@@ -95,28 +95,27 @@ void QodSessionManager::initializeLogger(spdlog::level::level_enum log_level) {
 
 // === Session Management Operations ===
 
-std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
-    const af::common::qod::CreateSessionRequest& request) {
+CreateSessionResult QodSessionManager::create_session(const af::common::qod::CreateSessionRequest& request) {
     logger_->info("Creating QoD session for profile: {}", request.qos_profile);
 
     // Validate QoS profile
     if (!validate_qos_profile(request.qos_profile)) {
         logger_->error("Invalid or unavailable QoS profile: {}", request.qos_profile);
-        return std::nullopt;
+        return CreateSessionFailure::INVALID_QOS_PROFILE;
     }
 
     // Validate duration
     auto max_duration = get_max_duration_for_profile(request.qos_profile);
     if (request.duration > max_duration || request.duration < config_.min_session_duration) {
         logger_->error("Duration {} out of range for profile {}", request.duration.count(), request.qos_profile);
-        return std::nullopt;
+        return CreateSessionFailure::DURATION_OUT_OF_RANGE;
     }
 
     // Get QoS profile mapping
     auto mapping_opt = qod_state_manager_->get_qos_profile_mapping(request.qos_profile);
     if (!mapping_opt || !mapping_opt.has_value()) {
         logger_->error("No mapping found for QoS profile: {}", request.qos_profile);
-        return std::nullopt;
+        return CreateSessionFailure::NO_PROFILE_MAPPING;
     }
     auto mapping = mapping_opt.value();
 
@@ -136,10 +135,10 @@ std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
 
     // Check for conflicting sessions
     if (request.device) {
-        auto conflict = check_session_conflict(*request.device, request.application_server);
+        auto conflict = check_session_conflict(*request.device, request.application_server, request.api_consumer_id);
         if (conflict) {
             logger_->error("Conflicting session exists: {}", *conflict);
-            return std::nullopt;
+            return CreateSessionFailure::CONFLICT;
         }
     }
 
@@ -856,8 +855,10 @@ bool QodSessionManager::validate_qos_profile(const std::string& profile) {
 }
 
 std::optional<std::string> QodSessionManager::check_session_conflict(
-    const af::common::qod::QodDevice& device, const af::common::qod::ApplicationServer& app_server) {
-    auto sessions = retrieve_sessions_by_device(af::common::qod::RetrieveSessionsRequest{device, ""});
+    const af::common::qod::QodDevice& device, const af::common::qod::ApplicationServer& app_server,
+    const std::string& api_consumer_id) {
+    // The consumer's own sessions only: those are the ones it can list and delete to resolve the conflict
+    auto sessions = retrieve_sessions_by_device(af::common::qod::RetrieveSessionsRequest{device, api_consumer_id});
 
     for (const auto& session : sessions) {
         // Only check REQUESTED or AVAILABLE sessions

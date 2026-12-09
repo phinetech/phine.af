@@ -21,6 +21,7 @@
 #include <functional>
 #include <spdlog/spdlog.h>
 #include <unordered_set>
+#include <variant>
 #include "qod_state_manager.h"
 #include "ue_state_manager.h"
 #include "models/ue_state.h"
@@ -45,6 +46,21 @@ struct QodSessionConfig {
     std::string api_base_url{"https://api.example.com/qod/v1"}; // Base URL for events
     std::unordered_map<std::string, std::chrono::seconds> qos_profile_max_durations;
 };
+
+/**
+ * @brief Why QodSessionManager::create_session() created no session
+ */
+enum class CreateSessionFailure {
+    INVALID_QOS_PROFILE,   ///< The profile is not supported
+    DURATION_OUT_OF_RANGE, ///< The duration is outside the profile's limits
+    NO_PROFILE_MAPPING,    ///< The profile has no QoS mapping
+    CONFLICT,              ///< The consumer has a REQUESTED or AVAILABLE session for the device and application server
+};
+
+/**
+ * @brief The session QodSessionManager::create_session() created, or why it created none
+ */
+using CreateSessionResult = std::variant<af::common::qod::QodSession, CreateSessionFailure>;
 
 /**
  * @brief Manages CAMARA QualityOnDemand sessions
@@ -88,9 +104,9 @@ public:
     /**
      * @brief Create a new QoD session
      * @param request Session creation request
-     * @return Created session or nullopt on failure
+     * @return The created session, or why none was created
      */
-    std::optional<af::common::qod::QodSession> create_session(const af::common::qod::CreateSessionRequest& request);
+    CreateSessionResult create_session(const af::common::qod::CreateSessionRequest& request);
 
     /**
      * @brief Get session information
@@ -221,10 +237,12 @@ private:
      * @brief Check for conflicting sessions
      * @param device Device identifier
      * @param app_server Application server
+     * @param api_consumer_id API consumer whose sessions are checked
      * @return Session ID if conflict exists
      */
     std::optional<std::string> check_session_conflict(const af::common::qod::QodDevice& device,
-                                                      const af::common::qod::ApplicationServer& app_server);
+                                                      const af::common::qod::ApplicationServer& app_server,
+                                                      const std::string& api_consumer_id);
 
     /**
      * @brief Apply session to PCF

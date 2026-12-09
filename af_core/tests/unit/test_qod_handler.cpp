@@ -86,4 +86,47 @@ TEST_F(QodHandlerRestTest, DeleteIsAnswered204WithoutBody) {
     EXPECT_EQ(response.headers.count("http_status"), 0u);
 }
 
+// CAMARA QoD createSession, SessionInConflict409: "code: CONFLICT", "message: Conflict with an existing session for the
+// same device."
+TEST_F(QodHandlerRestTest, CreateConflictingWithAnAvailableSessionIsAnswered409) {
+    create_with_status(QosStatus::AVAILABLE);
+
+    auto response = create(create_body());
+
+    ASSERT_EQ(response.status_code, 409) << response.body;
+    auto error = nlohmann::json::parse(response.body);
+    EXPECT_EQ(error.at("status"), 409);
+    EXPECT_EQ(error.at("code"), "CONFLICT");
+    EXPECT_EQ(error.at("message"), "Conflict with an existing session for the same device.");
+}
+
+TEST_F(QodHandlerRestTest, CreateConflictingWithARequestedSessionIsAnswered409) {
+    create_with_status(QosStatus::REQUESTED);
+
+    EXPECT_EQ(create(create_body()).status_code, 409);
+}
+
+TEST_F(QodHandlerRestTest, CreateForAnotherApplicationServerIsNotAConflict) {
+    create_with_status(QosStatus::AVAILABLE);
+
+    EXPECT_EQ(create(create_body("192.0.2.20")).status_code, 201);
+}
+
+TEST_F(QodHandlerRestTest, CreateAfterTheSessionIsDeletedIsNotAConflict) {
+    auto session_id = create_with_status(QosStatus::REQUESTED);
+    ASSERT_LT(remove(session_id).status_code, 300);
+
+    EXPECT_EQ(create(create_body()).status_code, 201);
+}
+
+TEST_F(QodHandlerRestTest, OtherCreateFailuresKeepTheir400) {
+    auto body = nlohmann::json::parse(create_body());
+    body["qosProfile"] = "QOS_UNKNOWN";
+
+    auto response = create(body.dump());
+
+    ASSERT_EQ(response.status_code, 400) << response.body;
+    EXPECT_EQ(nlohmann::json::parse(response.body).at("code"), "INVALID_ARGUMENT");
+}
+
 } // namespace

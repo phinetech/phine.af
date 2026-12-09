@@ -10,6 +10,7 @@
 #include <regex>
 #include <chrono>
 #include <iomanip>
+#include <variant>
 
 namespace af {
 namespace qod {
@@ -138,23 +139,27 @@ af::communication::MessagePtr QodHandler::handle_create_session(const af::commun
         }
 
         // Create session via manager
-        auto session = session_manager_->create_session(request);
+        auto result = session_manager_->create_session(request);
 
-        if (!session) {
-            // Check reason for failure
-            // TODO: Get more specific error from session manager
-            return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                                         "Failed to create session - possible conflict with existing session",
+        if (const auto* failure = std::get_if<CreateSessionFailure>(&result)) {
+            // A conflict has its own answer (CAMARA QoD createSession, SessionInConflict409)
+            if (*failure == CreateSessionFailure::CONFLICT) {
+                return create_error_response(409, ErrorCode::CONFLICT,
+                                             "Conflict with an existing session for the same device.",
+                                             context.correlation_id);
+            }
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Failed to create session",
                                          context.correlation_id);
         }
+        const auto& session = std::get<af::common::qod::QodSession>(result);
 
         // Determine if device should be included in response
         bool include_device = request.device.has_value() && !context.is_three_legged;
 
         // Convert to JSON response
-        auto response_json = session_to_json(*session, include_device);
+        auto response_json = session_to_json(session, include_device);
 
-        logger_->info("Session created successfully: {}", session->session_id);
+        logger_->info("Session created successfully: {}", session.session_id);
 
         return create_success_response(response_json, 201, context.correlation_id);
     } catch (const nlohmann::json::parse_error& e) {
