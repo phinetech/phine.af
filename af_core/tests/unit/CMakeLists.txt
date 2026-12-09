@@ -17,6 +17,7 @@ if(NOT GTest_FOUND)
 endif()
 
 add_executable(af_core_unit_tests
+    test_qod_handler.cpp
     test_ue_key.cpp
 )
 

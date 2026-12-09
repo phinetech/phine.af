@@ -227,8 +227,8 @@ af::communication::MessagePtr QodHandler::handle_delete_session(const af::commun
         response->message_type = "qod_delete_session_response";
         response->correlation_id = context.correlation_id;
 
-        // Set HTTP status in metadata
-        response->metadata["http_status"] = "204";
+        // 204 with no body (CAMARA QoD deleteSession), under the key the REST router reads for every answer
+        response->metadata["status"] = "204";
         response->metadata["x-correlator"] = context.correlation_id;
 
         return response;
