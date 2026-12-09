@@ -99,6 +99,15 @@ TEST_F(QodHandlerRestTest, DeleteOfAnUnknownSessionIsAnswered404) {
     EXPECT_EQ(nlohmann::json::parse(response.body).at("code"), "NOT_FOUND");
 }
 
+// The gRPC status code is internal metadata for the gRPC transport, not an HTTP header.
+TEST_F(QodHandlerRestTest, ErrorAnswerCarriesNoGrpcStatusHeader) {
+    auto response = remove("3fa85f64-5717-4562-b3fc-2c963f66afa6");
+
+    ASSERT_EQ(response.status_code, 404) << response.body;
+    EXPECT_EQ(response.headers.count("grpc_status"), 0u);
+    EXPECT_EQ(response.headers.count("x-correlator"), 1u);
+}
+
 TEST_F(QodHandlerRestTest, DeleteOfAnotherConsumersSessionIsAnswered404) {
     auto session_id = create_with_status(QosStatus::REQUESTED);
 

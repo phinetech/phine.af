@@ -93,8 +93,8 @@ af::communication::HttpServerResponse RestRouter::message_to_http_response(const
 
     // Copy metadata to HTTP headers (excluding internal fields)
     for (const auto& [key, value] : msg->metadata) {
-        // Skip internal metadata fields
-        if (key == "status" || key == "http_method" || key == "http_path") {
+        // Skip internal metadata fields; grpc_status is the gRPC transport's status code
+        if (key == "status" || key == "grpc_status" || key == "http_method" || key == "http_path") {
             continue;
         }
         response.headers[key] = value;
