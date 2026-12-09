@@ -15,11 +15,9 @@ namespace af {
 namespace core {
 namespace rest {
 
-af::communication::MessagePtr RestRouter::http_request_to_message(
-    const af::communication::HttpRequest& req,
-    const std::string& message_type,
-    const std::string& path_pattern) {
-
+af::communication::MessagePtr RestRouter::http_request_to_message(const af::communication::HttpRequest& req,
+                                                                  const std::string& message_type,
+                                                                  const std::string& path_pattern) {
     auto message = std::make_shared<af::communication::Message>();
 
     // Set message type and correlation ID
@@ -33,8 +31,7 @@ af::communication::MessagePtr RestRouter::http_request_to_message(
     for (const auto& [key, value] : req.headers) {
         // Convert header names to lowercase for consistency
         std::string lowercase_key = key;
-        std::transform(lowercase_key.begin(), lowercase_key.end(),
-                      lowercase_key.begin(), ::tolower);
+        std::transform(lowercase_key.begin(), lowercase_key.end(), lowercase_key.begin(), ::tolower);
         message->metadata[lowercase_key] = value;
     }
 
@@ -69,9 +66,7 @@ af::communication::MessagePtr RestRouter::http_request_to_message(
     return message;
 }
 
-af::communication::HttpServerResponse RestRouter::message_to_http_response(
-    const af::communication::MessagePtr& msg) {
-
+af::communication::HttpServerResponse RestRouter::message_to_http_response(const af::communication::MessagePtr& msg) {
     af::communication::HttpServerResponse response;
 
     if (!msg) {
@@ -98,8 +93,8 @@ af::communication::HttpServerResponse RestRouter::message_to_http_response(
 
     // Copy metadata to HTTP headers (excluding internal fields)
     for (const auto& [key, value] : msg->metadata) {
-        // Skip internal metadata fields
-        if (key == "status" || key == "http_method" || key == "http_path") {
+        // Skip internal metadata fields; grpc_status is the gRPC transport's status code
+        if (key == "status" || key == "grpc_status" || key == "http_method" || key == "http_path") {
             continue;
         }
         response.headers[key] = value;
@@ -118,15 +113,12 @@ af::communication::HttpServerResponse RestRouter::message_to_http_response(
     return response;
 }
 
-std::map<std::string, std::string> RestRouter::extract_path_params(
-    const std::string& pattern,
-    const std::string& path) {
-
+std::map<std::string, std::string> RestRouter::extract_path_params(const std::string& pattern,
+                                                                   const std::string& path) {
     std::map<std::string, std::string> params;
 
     // Build anchored regex from the pattern using the shared utility.
-    const std::string regex_str =
-        af::communication::http::path_pattern::to_regex(pattern);
+    const std::string regex_str = af::communication::http::path_pattern::to_regex(pattern);
     const std::regex path_regex("^" + regex_str + "$");
     std::smatch matches;
 
@@ -137,7 +129,7 @@ std::map<std::string, std::string> RestRouter::extract_path_params(
     // Extract parameter names from {param} tokens in the pattern.
     std::vector<std::string> param_names;
     static const std::regex param_name_re(R"(\{([^}]+)\})");
-    auto it  = std::sregex_iterator(pattern.begin(), pattern.end(), param_name_re);
+    auto it = std::sregex_iterator(pattern.begin(), pattern.end(), param_name_re);
     auto end = std::sregex_iterator();
     for (; it != end; ++it) {
         param_names.push_back((*it)[1].str());
@@ -146,9 +138,7 @@ std::map<std::string, std::string> RestRouter::extract_path_params(
     // Correlate captured groups with param names.
     // matches[0] is the full match; captures start at index 1.
     // Percent-decode each captured value via boost::urls.
-    for (std::size_t i = 0;
-         i < param_names.size() && i + 1 < matches.size();
-         ++i) {
+    for (std::size_t i = 0; i < param_names.size() && i + 1 < matches.size(); ++i) {
         const std::string raw = matches[i + 1].str();
         std::string decoded;
         boost::urls::pct_string_view pct(raw);
@@ -204,9 +194,7 @@ std::string RestRouter::get_correlation_id(const af::communication::HttpRequest&
     return ss.str();
 }
 
-std::map<std::string, std::string> RestRouter::extract_query_params(
-    const std::string& raw_path) {
-
+std::map<std::string, std::string> RestRouter::extract_query_params(const std::string& raw_path) {
     std::map<std::string, std::string> params;
 
     auto parsed = boost::urls::parse_relative_ref(raw_path);
@@ -217,8 +205,7 @@ std::map<std::string, std::string> RestRouter::extract_query_params(
     // boost::urls::url_view::params() iterates key-value pairs and
     // percent-decodes both key and value automatically.
     for (auto param : parsed->params()) {
-        params["query." + std::string(param.key)] =
-            std::string(param.value);
+        params["query." + std::string(param.key)] = std::string(param.value);
     }
 
     return params;

@@ -16,12 +16,9 @@
 namespace af {
 namespace qod {
 
-QodSessionManager::QodSessionManager(
-    std::shared_ptr<UeStateManager> ue_state_manager,
-    std::shared_ptr<QodStateManager> qod_state_manager,
-    const QodSessionConfig& config)
+QodSessionManager::QodSessionManager(std::shared_ptr<UeStateManager> ue_state_manager,
+                                     std::shared_ptr<QodStateManager> qod_state_manager, const QodSessionConfig& config)
     : ue_state_manager_(ue_state_manager), qod_state_manager_(qod_state_manager), config_(config) {
-
     // Setup logger
     initializeLogger(spdlog::level::debug);
 
@@ -80,9 +77,7 @@ void QodSessionManager::stop() {
     }
 
     // Clean up all sessions in qod_state_manager_
-    {
-        qod_state_manager_->clear_all_sessions();
-    }
+    { qod_state_manager_->clear_all_sessions(); }
 
     logger_->info("QoD Session Manager stopped");
 }
@@ -100,30 +95,27 @@ void QodSessionManager::initializeLogger(spdlog::level::level_enum log_level) {
 
 // === Session Management Operations ===
 
-std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
-    const af::common::qod::CreateSessionRequest& request) {
-
+CreateSessionResult QodSessionManager::create_session(const af::common::qod::CreateSessionRequest& request) {
     logger_->info("Creating QoD session for profile: {}", request.qos_profile);
 
     // Validate QoS profile
     if (!validate_qos_profile(request.qos_profile)) {
         logger_->error("Invalid or unavailable QoS profile: {}", request.qos_profile);
-        return std::nullopt;
+        return CreateSessionFailure::INVALID_QOS_PROFILE;
     }
 
     // Validate duration
     auto max_duration = get_max_duration_for_profile(request.qos_profile);
     if (request.duration > max_duration || request.duration < config_.min_session_duration) {
-        logger_->error("Duration {} out of range for profile {}",
-                      request.duration.count(), request.qos_profile);
-        return std::nullopt;
+        logger_->error("Duration {} out of range for profile {}", request.duration.count(), request.qos_profile);
+        return CreateSessionFailure::DURATION_OUT_OF_RANGE;
     }
 
     // Get QoS profile mapping
     auto mapping_opt = qod_state_manager_->get_qos_profile_mapping(request.qos_profile);
     if (!mapping_opt || !mapping_opt.has_value()) {
         logger_->error("No mapping found for QoS profile: {}", request.qos_profile);
-        return std::nullopt;
+        return CreateSessionFailure::NO_PROFILE_MAPPING;
     }
     auto mapping = mapping_opt.value();
 
@@ -143,10 +135,10 @@ std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
 
     // Check for conflicting sessions
     if (request.device) {
-        auto conflict = check_session_conflict(*request.device, request.application_server);
+        auto conflict = check_session_conflict(*request.device, request.application_server, request.api_consumer_id);
         if (conflict) {
             logger_->error("Conflicting session exists: {}", *conflict);
-            return std::nullopt;
+            return CreateSessionFailure::CONFLICT;
         }
     }
 
@@ -202,8 +194,8 @@ std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
 
         // Update session status
         {
-            qod_state_manager_->update_session_status(session.session_id, af::common::qod::QosStatus::UNAVAILABLE, af::common::qod::StatusInfo::NETWORK_TERMINATED);
-
+            qod_state_manager_->update_session_status(session.session_id, af::common::qod::QosStatus::UNAVAILABLE,
+                                                      af::common::qod::StatusInfo::NETWORK_TERMINATED);
         }
 
         auto state_session_opt = qod_state_manager_->get_session_by_id(session.session_id);
@@ -214,10 +206,8 @@ std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
         af::common::qod::QodSession state_session = state_session_opt.value();
         // Send notification if configured
         if (request.sink && config_.enable_notifications) {
-            send_status_change_notification(
-                state_session,
-                af::common::qod::QosStatus::REQUESTED,
-                af::common::qod::StatusInfo::NETWORK_TERMINATED);
+            send_status_change_notification(state_session, af::common::qod::QosStatus::REQUESTED,
+                                            af::common::qod::StatusInfo::NETWORK_TERMINATED);
         }
 
         return state_session;
@@ -230,10 +220,8 @@ std::optional<af::common::qod::QodSession> QodSessionManager::create_session(
     return session;
 }
 
-std::optional<af::common::qod::QodSession> QodSessionManager::get_session(
-    const std::string& session_id,
-    const std::string& api_consumer_id) {
-
+std::optional<af::common::qod::QodSession> QodSessionManager::get_session(const std::string& session_id,
+                                                                          const std::string& api_consumer_id) {
     logger_->info("Retrieving session: {}", session_id);
     auto session_opt = qod_state_manager_->get_session_by_id(session_id);
     if (!session_opt) {
@@ -243,8 +231,7 @@ std::optional<af::common::qod::QodSession> QodSessionManager::get_session(
 
     // Check authorization
     if (session_opt->api_consumer_id != api_consumer_id) {
-        logger_->warn("Unauthorized access to session {} by consumer {}",
-                     session_id, api_consumer_id);
+        logger_->warn("Unauthorized access to session {} by consumer {}", session_id, api_consumer_id);
         return std::nullopt;
     }
 
@@ -253,10 +240,7 @@ std::optional<af::common::qod::QodSession> QodSessionManager::get_session(
     return *session_opt;
 }
 
-bool QodSessionManager::delete_session(
-    const std::string& session_id,
-    const std::string& api_consumer_id) {
-
+bool QodSessionManager::delete_session(const std::string& session_id, const std::string& api_consumer_id) {
     logger_->info("Deleting session: {}", session_id);
 
     auto session_opt = qod_state_manager_->get_session_by_id(session_id);
@@ -268,11 +252,9 @@ bool QodSessionManager::delete_session(
 
     // Check authorization
     if (session.api_consumer_id != api_consumer_id) {
-        logger_->warn("Unauthorized deletion attempt for session {} by consumer {}",
-                     session_id, api_consumer_id);
+        logger_->warn("Unauthorized deletion attempt for session {} by consumer {}", session_id, api_consumer_id);
         return false;
     }
-
 
     // af::common::qod::QodSession& session = it->second;
     af::common::qod::QosStatus old_status = session.qos_status;
@@ -300,8 +282,7 @@ bool QodSessionManager::delete_session(
             logger_->error("Failed to create UE key for session: {}", session.session_id);
             return false;
         }
-        ue_state_manager_->remove_qod_session_from_pdu_session(
-            *key, *session.pdu_session_id, session.session_id);
+        ue_state_manager_->remove_qod_session_from_pdu_session(*key, *session.pdu_session_id, session.session_id);
         logger_->debug("Removed QoD session {} from UE state", session_id);
     }
 
@@ -319,11 +300,9 @@ bool QodSessionManager::delete_session(
 }
 
 std::optional<af::common::qod::QodSession> QodSessionManager::extend_session_duration(
-    const af::common::qod::ExtendSessionDurationRequest& request,
-    const std::string& api_consumer_id) {
-
-    logger_->info("Extending session {} by {} seconds",
-                 request.session_id, request.requested_additional_duration.count());
+    const af::common::qod::ExtendSessionDurationRequest& request, const std::string& api_consumer_id) {
+    logger_->info("Extending session {} by {} seconds", request.session_id,
+                  request.requested_additional_duration.count());
 
     auto session_opt = qod_state_manager_->get_session_by_id(request.session_id);
     if (!session_opt || !session_opt.has_value()) {
@@ -335,16 +314,16 @@ std::optional<af::common::qod::QodSession> QodSessionManager::extend_session_dur
 
     // Check authorization
     if (session.api_consumer_id != api_consumer_id) {
-        logger_->warn("Unauthorized extension attempt for session {} by consumer {}",
-                     request.session_id, api_consumer_id);
+        logger_->warn("Unauthorized extension attempt for session {} by consumer {}", request.session_id,
+                      api_consumer_id);
         return std::nullopt;
     }
 
     // Can only extend AVAILABLE or REQUESTED sessions
     if (session.qos_status != af::common::qod::QosStatus::AVAILABLE &&
         session.qos_status != af::common::qod::QosStatus::REQUESTED) {
-        logger_->error("Cannot extend session {} in status {}",
-                      request.session_id, af::common::qod::QodTypeUtils::qos_status_to_string(session.qos_status));
+        logger_->error("Cannot extend session {} in status {}", request.session_id,
+                       af::common::qod::QodTypeUtils::qos_status_to_string(session.qos_status));
         return std::nullopt;
     }
 
@@ -362,20 +341,17 @@ std::optional<af::common::qod::QodSession> QodSessionManager::extend_session_dur
     session.duration = new_total_duration;
     session.expires_at = *session.started_at + new_total_duration;
 
-    logger_->info("Session {} extended to {} seconds total duration now expires at {}",
-                 request.session_id, new_total_duration.count(), session.expires_at->time_since_epoch().count());
+    logger_->info("Session {} extended to {} seconds total duration now expires at {}", request.session_id,
+                  new_total_duration.count(), session.expires_at->time_since_epoch().count());
 
     // Update in state manager
-    {
-        qod_state_manager_->update_session(session);
-    }
+    { qod_state_manager_->update_session(session); }
 
     return session;
 }
 
 std::vector<af::common::qod::QodSession> QodSessionManager::retrieve_sessions_by_device(
     const af::common::qod::RetrieveSessionsRequest& request) {
-
     logger_->debug("Retrieving sessions for device");
 
     std::vector<af::common::qod::QodSession> result;
@@ -418,12 +394,14 @@ std::vector<af::common::qod::QodSession> QodSessionManager::retrieve_sessions_by
         // Check IPv4 address match
         if (!device_matches && request.device->ipv4_address && session.device->ipv4_address) {
             // Compare public addresses
-            if (request.device->ipv4_address->public_address.value == session.device->ipv4_address->public_address.value) {
+            if (request.device->ipv4_address->public_address.value ==
+                session.device->ipv4_address->public_address.value) {
                 device_matches = true;
             }
             // Compare private addresses if both present
             else if (request.device->ipv4_address->private_address && session.device->ipv4_address->private_address) {
-                if (request.device->ipv4_address->private_address->value == session.device->ipv4_address->private_address->value) {
+                if (request.device->ipv4_address->private_address->value ==
+                    session.device->ipv4_address->private_address->value) {
                     device_matches = true;
                 }
             }
@@ -449,14 +427,10 @@ std::vector<af::common::qod::QodSession> QodSessionManager::retrieve_sessions_by
 // === PCF Integration ===
 
 // TODO: Add optional payload that might be passed by PCF i.e., the UE Identifiers
-void QodSessionManager::handle_pcf_session_response(
-    const std::string& qod_session_id,
-    const std::string& pcf_session_id,
-    bool success,
-    const std::string& error_message) {
-
-    logger_->info("PCF response for session {}: success={}, pcf_id={}",
-                 qod_session_id, success, pcf_session_id);
+void QodSessionManager::handle_pcf_session_response(const std::string& qod_session_id,
+                                                    const std::string& pcf_session_id, bool success,
+                                                    const std::string& error_message) {
+    logger_->info("PCF response for session {}: success={}, pcf_id={}", qod_session_id, success, pcf_session_id);
 
     auto session_opt = qod_state_manager_->get_session_by_id(qod_session_id);
     if (!session_opt || !session_opt.has_value()) {
@@ -479,9 +453,7 @@ void QodSessionManager::handle_pcf_session_response(
         update_ue_state_from_pcf_response(session);
 
         // Map PCF ID to QoD ID
-        {
-            qod_state_manager_->update_pcf_session_map(pcf_session_id, qod_session_id);
-        }
+        { qod_state_manager_->update_pcf_session_map(pcf_session_id, qod_session_id); }
 
         // Send notification
         if (session.sink && config_.enable_notifications) {
@@ -500,15 +472,10 @@ void QodSessionManager::handle_pcf_session_response(
     }
 
     // Update session in state manager
-    {
-        qod_state_manager_->update_session(session);
-    }
+    { qod_state_manager_->update_session(session); }
 }
 
-void QodSessionManager::handle_pcf_session_terminated(
-    const std::string& pcf_session_id,
-    const std::string& reason) {
-
+void QodSessionManager::handle_pcf_session_terminated(const std::string& pcf_session_id, const std::string& reason) {
     logger_->info("PCF session terminated: pcf_id={}, reason={}", pcf_session_id, reason);
 
     auto session_opt = qod_state_manager_->get_session_by_pcf_session_id(pcf_session_id);
@@ -516,7 +483,6 @@ void QodSessionManager::handle_pcf_session_terminated(
         logger_->error("QoD session not found for PCF session ID: {}", pcf_session_id);
         return;
     }
-
 
     af::common::qod::QodSession& session = session_opt.value();
 
@@ -533,8 +499,7 @@ void QodSessionManager::handle_pcf_session_terminated(
                 logger_->error("Failed to create UE key for session: {}", session.session_id);
                 return;
             }
-            ue_state_manager_->remove_qod_session_from_pdu_session(
-                *key, *session.pdu_session_id, session.session_id);
+            ue_state_manager_->remove_qod_session_from_pdu_session(*key, *session.pdu_session_id, session.session_id);
             logger_->debug("Removed QoD session {} from UE state", session.session_id);
         }
 
@@ -547,10 +512,12 @@ void QodSessionManager::handle_pcf_session_terminated(
             if (key) {
                 // Check for IPv4 or IPv6 address and remove
                 if (session.device->ipv4_address) {
-                    ue_state_manager_->remove_non_primary_ue_identifier(*key, "ipv4", session.device->ipv4_address->public_address.value);
+                    ue_state_manager_->remove_non_primary_ue_identifier(
+                        *key, "ipv4", session.device->ipv4_address->public_address.value);
                 }
                 if (session.device->ipv6_address) {
-                    ue_state_manager_->remove_non_primary_ue_identifier(*key, "ipv6", session.device->ipv6_address->value);
+                    ue_state_manager_->remove_non_primary_ue_identifier(*key, "ipv6",
+                                                                        session.device->ipv6_address->value);
                 }
                 logger_->debug("Removed non-primary UE identifier for session {}", session.session_id);
             }
@@ -572,17 +539,14 @@ void QodSessionManager::handle_pcf_session_terminated(
     }
 }
 
-void QodSessionManager::handle_pdu_session_terminated_event(
-    const af::core::events::PduSessionTerminatedEvent& event) {
-
-    logger_->info("Handling PDU Session Terminated Event for SUPI: {}, PDU ID: {}",
-                 event.supi.value, event.pdu_session_id);
+void QodSessionManager::handle_pdu_session_terminated_event(const af::core::events::PduSessionTerminatedEvent& event) {
+    logger_->info("Handling PDU Session Terminated Event for SUPI: {}, PDU ID: {}", event.supi.value,
+                  event.pdu_session_id);
 
     // First get session and check if there is sink configured
     auto session_opt = qod_state_manager_->get_session_by_pdu_session(event.supi, event.pdu_session_id);
     if (!session_opt || !session_opt.has_value()) {
-        logger_->debug("No QoD session associated with SUPI: {}, PDU ID: {}",
-                      event.supi.value, event.pdu_session_id);
+        logger_->debug("No QoD session associated with SUPI: {}, PDU ID: {}", event.supi.value, event.pdu_session_id);
         return;
     }
     af::common::qod::QodSession& qod_session = session_opt.value();
@@ -590,16 +554,18 @@ void QodSessionManager::handle_pdu_session_terminated_event(
     // Delete the session if it exists
     qod_state_manager_->remove_session(qod_session.session_id);
 
-    if (qod_session.sink && config_.enable_notifications && qod_session.qos_status == af::common::qod::QosStatus::AVAILABLE) {
+    if (qod_session.sink && config_.enable_notifications &&
+        qod_session.qos_status == af::common::qod::QosStatus::AVAILABLE) {
         logger_->info("Sending notification for QoD session {} due to PDU session termination", qod_session.session_id);
-        send_status_change_notification(qod_session, qod_session.qos_status, af::common::qod::StatusInfo::NETWORK_TERMINATED);
+        send_status_change_notification(qod_session, qod_session.qos_status,
+                                        af::common::qod::StatusInfo::NETWORK_TERMINATED);
     }
 }
 
 // === Private Methods ===
 
-std::pair<std::optional<Supi>, std::optional<std::string>>
-QodSessionManager::resolve_device(const af::common::qod::QodDevice& device) {
+std::pair<std::optional<Supi>, std::optional<std::string>> QodSessionManager::resolve_device(
+    const af::common::qod::QodDevice& device) {
     logger_->debug("Resolving device to SUPI");
 
     if (!ue_state_manager_) {
@@ -630,7 +596,8 @@ QodSessionManager::resolve_device(const af::common::qod::QodDevice& device) {
             ue_state = ue_state_manager_->get_ue_state_by_ipv4(addr);
         }
         if (!ue_state) {
-            logger_->debug("No UE state found for provided IPv4 addresses {}", device.ipv4_address->public_address.value);
+            logger_->debug("No UE state found for provided IPv4 addresses {}",
+                           device.ipv4_address->public_address.value);
         }
     }
 
@@ -732,8 +699,8 @@ void QodSessionManager::create_or_update_ue_state(const af::common::qod::QodSess
 
         // Create initial UE state data
         AfUeSubscriptionState initial_state = session.ue_supi
-            ? AfUeSubscriptionState(*session.ue_supi)  // SUPI-based resolved state
-            : AfUeSubscriptionState(*ue_key);           // Provisional state
+                                                  ? AfUeSubscriptionState(*session.ue_supi) // SUPI-based resolved state
+                                                  : AfUeSubscriptionState(*ue_key);         // Provisional state
 
         // If SUPI is available but state was created from key, resolve it
         if (session.ue_supi && !initial_state.get_supi()) {
@@ -763,14 +730,14 @@ void QodSessionManager::create_or_update_ue_state(const af::common::qod::QodSess
         // Create or update the UE state
         auto& ue_state = ue_state_manager_->create_or_update_provisional_ue_state(*ue_key, initial_state);
 
-        logger_->info("UE state created/updated for session {} with key type: {}",
-                     session.session_id, static_cast<int>(ue_key->get_type()));
+        logger_->info("UE state created/updated for session {} with key type: {}", session.session_id,
+                      static_cast<int>(ue_key->get_type()));
 
         // If we have a PDU session, add it to the UE state
         if (session.pdu_session_id && (session.device->ipv4_address || session.device->ipv6_address)) {
             PduSessionData pdu_data;
             pdu_data.pdu_session_id = *session.pdu_session_id;
-            pdu_data.status = "ACTIVE"; // Assume active for QoD sessions
+            pdu_data.status = "ACTIVE";         // Assume active for QoD sessions
             pdu_data.pdu_session_type = "IPV4"; // Default, could be IPV6 or ETHERNET
 
             if (session.device->ipv4_address) {
@@ -787,13 +754,12 @@ void QodSessionManager::create_or_update_ue_state(const af::common::qod::QodSess
 
             ue_state_manager_->add_or_update_pdu_session(*ue_key, pdu_data);
 
-            logger_->debug("PDU session {} added to UE state for QoD session {}",
-                          *session.pdu_session_id, session.session_id);
+            logger_->debug("PDU session {} added to UE state for QoD session {}", *session.pdu_session_id,
+                           session.session_id);
         }
 
     } catch (const std::exception& e) {
-        logger_->error("Error creating/updating UE state for session {}: {}",
-                      session.session_id, e.what());
+        logger_->error("Error creating/updating UE state for session {}: {}", session.session_id, e.what());
     }
 }
 
@@ -830,15 +796,15 @@ void QodSessionManager::update_ue_state_from_pcf_response(const af::common::qod:
                     bool promoted = ue_state_manager_->promote_ue_state_to_resolved(*current_key, *session.ue_supi);
                     if (promoted) {
                         logger_->info("Promoted UE state from {} to SUPI-based for session {}",
-                                     current_key->get_primary_key(), session.session_id);
+                                      current_key->get_primary_key(), session.session_id);
                     } else {
                         // If promotion failed, there might be a conflict, try merging
                         auto existing_supi_state = ue_state_manager_->get_ue_state_by_supi(*session.ue_supi);
                         if (existing_supi_state) {
                             bool merged = ue_state_manager_->merge_ue_states(supi_key, *current_key);
                             if (merged) {
-                                logger_->info("Merged UE states for session {}: {} -> {}",
-                                             session.session_id, current_key->get_primary_key(), supi_key.get_primary_key());
+                                logger_->info("Merged UE states for session {}: {} -> {}", session.session_id,
+                                              current_key->get_primary_key(), supi_key.get_primary_key());
                             }
                         }
                     }
@@ -864,17 +830,15 @@ void QodSessionManager::update_ue_state_from_pcf_response(const af::common::qod:
                 ue_key = UeKey(ipv6);
             }
             if (ue_key) {
-                ue_state_manager_->add_qod_session_to_pdu_session(
-                    *ue_key, *session.pdu_session_id, session.session_id);
+                ue_state_manager_->add_qod_session_to_pdu_session(*ue_key, *session.pdu_session_id, session.session_id);
 
                 logger_->debug("Updated QoD session association in UE state for key: {}, PDU: {}, QoD: {}",
-                              ue_key->get_primary_key(), *session.pdu_session_id, session.session_id);
+                               ue_key->get_primary_key(), *session.pdu_session_id, session.session_id);
             }
         }
 
     } catch (const std::exception& e) {
-        logger_->error("Error updating UE state from PCF response for session {}: {}",
-                      session.session_id, e.what());
+        logger_->error("Error updating UE state from PCF response for session {}: {}", session.session_id, e.what());
     }
 }
 
@@ -891,11 +855,10 @@ bool QodSessionManager::validate_qos_profile(const std::string& profile) {
 }
 
 std::optional<std::string> QodSessionManager::check_session_conflict(
-    const af::common::qod::QodDevice& device,
-    const af::common::qod::ApplicationServer& app_server) {
-
-    auto sessions = retrieve_sessions_by_device(
-        af::common::qod::RetrieveSessionsRequest{device, ""});
+    const af::common::qod::QodDevice& device, const af::common::qod::ApplicationServer& app_server,
+    const std::string& api_consumer_id) {
+    // The consumer's own sessions only: those are the ones it can list and delete to resolve the conflict
+    auto sessions = retrieve_sessions_by_device(af::common::qod::RetrieveSessionsRequest{device, api_consumer_id});
 
     for (const auto& session : sessions) {
         // Only check REQUESTED or AVAILABLE sessions
@@ -910,7 +873,7 @@ std::optional<std::string> QodSessionManager::check_session_conflict(
             same_server = (*app_server.ipv6_address == *session.application_server.ipv6_address);
         }
         if (same_server) {
-            return session.session_id;  // Conflict found
+            return session.session_id; // Conflict found
         }
     }
 
@@ -985,12 +948,11 @@ bool QodSessionManager::apply_session_to_pcf(af::common::qod::QodSession& sessio
             return false;
         } else {
             logger_->warn("Received unexpected response from PCF: {}", response->message_type);
-            return false;  // Treat unexpected responses as failures
+            return false; // Treat unexpected responses as failures
         }
 
         return true;
-    }
-    catch (const std::exception& e) {
+    } catch (const std::exception& e) {
         logger_->error("Error applying session to PCF: {}", e.what());
         return false;
     }
@@ -1016,10 +978,8 @@ bool QodSessionManager::remove_session_from_pcf(const af::common::qod::QodSessio
 
     try {
         // Create delete request
-        nlohmann::json delete_request = {
-            {"pcf_session_id", *session.pcf_session_id},
-            {"session_id", session.session_id}
-        };
+        nlohmann::json delete_request = {{"pcf_session_id", *session.pcf_session_id},
+                                         {"session_id", session.session_id}};
 
         // Create message for PCF
         auto msg = std::make_shared<af::communication::Message>();
@@ -1035,7 +995,6 @@ bool QodSessionManager::remove_session_from_pcf(const af::common::qod::QodSessio
         auto response = pcf_service_->send_request(pcf_destination_, msg);
 
         if (response && response->message_type == "pcf_delete_app_session") {
-
             std::string response_str(response->payload.begin(), response->payload.end());
             auto response_json = nlohmann::json::parse(response_str);
             std::string pcf_session_id = response_json.value("pcf_session_id", "");
@@ -1051,39 +1010,29 @@ bool QodSessionManager::remove_session_from_pcf(const af::common::qod::QodSessio
         }
 
         return false;
-    }
-    catch (const std::exception& e) {
+    } catch (const std::exception& e) {
         logger_->error("Error removing session from PCF: {}", e.what());
         return false;
     }
 }
 
-void QodSessionManager::send_status_change_notification(
-    const af::common::qod::QodSession& session,
-    af::common::qod::QosStatus old_status,
-    std::optional<af::common::qod::StatusInfo> status_info) {
-
+void QodSessionManager::send_status_change_notification(const af::common::qod::QodSession& session,
+                                                        af::common::qod::QosStatus old_status,
+                                                        std::optional<af::common::qod::StatusInfo> status_info) {
     if (!session.sink || !notification_handler_) {
         return;
     }
 
-    logger_->info("Sending status change notification for session {}: {} -> {}",
-                 session.session_id,
-                 af::common::qod::QodTypeUtils::qos_status_to_string(old_status),
-                 af::common::qod::QodTypeUtils::qos_status_to_string(session.qos_status));
+    logger_->info("Sending status change notification for session {}: {} -> {}", session.session_id,
+                  af::common::qod::QodTypeUtils::qos_status_to_string(old_status),
+                  af::common::qod::QodTypeUtils::qos_status_to_string(session.qos_status));
 
     // Create CloudEvent
     auto event = af::common::qod::QodEventBuilder::create_qos_status_changed_event(
-        session.session_id,
-        session.qos_status,
-        status_info ? status_info : session.status_info,
-        config_.api_base_url);
+        session.session_id, session.qos_status, status_info ? status_info : session.status_info, config_.api_base_url);
 
     // Deliver notification
-    auto result = notification_handler_->deliver(
-        event,
-        *session.sink,
-        session.sink_credential);
+    auto result = notification_handler_->deliver(event, *session.sink, session.sink_credential);
 
     if (!result.success) {
         logger_->error("Failed to deliver notification: {}", result.error_message);
@@ -1135,7 +1084,7 @@ std::string QodSessionManager::generate_session_id() {
         if (i == 8 || i == 13 || i == 18 || i == 23) {
             ss << '-';
         } else if (i == 14) {
-            ss << '4';  // Version 4
+            ss << '4'; // Version 4
         } else {
             ss << hex_chars[dis(gen)];
         }
@@ -1172,10 +1121,7 @@ nlohmann::json QodSessionManager::build_pcf_request(const af::common::qod::QodSe
         // Convert PortsSpec to json object
         std::vector<nlohmann::json> port_ranges;
         for (const auto& range : session.device_ports->ranges) {
-            port_ranges.push_back({
-                {"from", range.from},
-                {"to", range.to}
-            });
+            port_ranges.push_back({{"from", range.from}, {"to", range.to}});
         }
         if (!port_ranges.empty()) {
             request["device_ports"]["port_ranges"] = port_ranges;
@@ -1188,26 +1134,26 @@ nlohmann::json QodSessionManager::build_pcf_request(const af::common::qod::QodSe
 
     // Include QoS profile mapping with bandwidth values
     if (session.qos_profile_mapping) {
-        request["qos_profile_mapping"] = af::common::qod::QosProfileMapper::serialize_qos_mapping(*session.qos_profile_mapping);
+        request["qos_profile_mapping"] =
+            af::common::qod::QosProfileMapper::serialize_qos_mapping(*session.qos_profile_mapping);
 
         logger_->debug("Added QoS profile mapping to PCF request - 5QI: {}, GBR: {}, GBR_DL: {}, MBR_DL: {}",
-                      session.qos_profile_mapping->fiveqi,
-                      session.qos_profile_mapping->is_gbr,
-                      session.qos_profile_mapping->guaranteed_downlink_rate.value_or("N/A"),
-                      session.qos_profile_mapping->max_downlink_rate.value_or("N/A"));
+                       session.qos_profile_mapping->fiveqi, session.qos_profile_mapping->is_gbr,
+                       session.qos_profile_mapping->guaranteed_downlink_rate.value_or("N/A"),
+                       session.qos_profile_mapping->max_downlink_rate.value_or("N/A"));
     } else {
         logger_->warn("No QoS profile mapping available for session: {}", session.session_id);
 
         // Fallback: Map QoS profile to 5QI only (for backward compatibility)
-        int fiveqi = 9;  // Default
+        int fiveqi = 9; // Default
         if (session.qos_profile == "QOS_E" || session.qos_profile == "voice") {
-            fiveqi = 1;  // Conversational voice
+            fiveqi = 1; // Conversational voice
         } else if (session.qos_profile == "QOS_S" || session.qos_profile == "video") {
-            fiveqi = 2;  // Conversational video
+            fiveqi = 2; // Conversational video
         } else if (session.qos_profile == "QOS_M" || session.qos_profile == "game") {
-            fiveqi = 3;  // Real-time gaming
+            fiveqi = 3; // Real-time gaming
         } else if (session.qos_profile == "QOS_L") {
-            fiveqi = 4;  // Non-conversational video
+            fiveqi = 4; // Non-conversational video
         }
         request["5qi"] = fiveqi;
     }
@@ -1215,10 +1161,8 @@ nlohmann::json QodSessionManager::build_pcf_request(const af::common::qod::QodSe
     return request;
 }
 
-nlohmann::json QodSessionManager::convert_device_to_pcf(
-    const af::common::qod::QodDevice& device,
-    const std::optional<Supi>& supi) {
-
+nlohmann::json QodSessionManager::convert_device_to_pcf(const af::common::qod::QodDevice& device,
+                                                        const std::optional<Supi>& supi) {
     nlohmann::json pcf_device;
 
     if (supi) {
@@ -1288,8 +1232,7 @@ nlohmann::json QodSessionManager::build_flow_filters(const af::common::qod::QodS
             if (range.from == range.to) {
                 src_port_specs.push_back(std::to_string(range.from));
             } else {
-                src_port_specs.push_back(
-                    std::to_string(range.from) + "-" + std::to_string(range.to));
+                src_port_specs.push_back(std::to_string(range.from) + "-" + std::to_string(range.to));
             }
         }
     }
@@ -1302,20 +1245,22 @@ nlohmann::json QodSessionManager::build_flow_filters(const af::common::qod::QodS
             if (range.from == range.to) {
                 dst_port_specs.push_back(std::to_string(range.from));
             } else {
-                dst_port_specs.push_back(
-                    std::to_string(range.from) + "-" + std::to_string(range.to));
+                dst_port_specs.push_back(std::to_string(range.from) + "-" + std::to_string(range.to));
             }
         }
     }
 
     // Helper to build a single IPFilterRule flow description
-    auto build_desc = [](const std::string& dir,
-                         const std::string& src, const std::string& sp,
-                         const std::string& dst, const std::string& dp) {
+    auto build_desc = [](const std::string& dir, const std::string& src, const std::string& sp, const std::string& dst,
+                         const std::string& dp) {
         std::string desc = "permit " + dir + " ip from " + src;
-        if (!sp.empty()) { desc += " " + sp; }
+        if (!sp.empty()) {
+            desc += " " + sp;
+        }
         desc += " to " + dst;
-        if (!dp.empty()) { desc += " " + dp; }
+        if (!dp.empty()) {
+            desc += " " + dp;
+        }
         return desc;
     };
 
@@ -1350,13 +1295,12 @@ std::chrono::seconds QodSessionManager::get_max_duration_for_profile(const std::
     if (it != config_.qos_profile_max_durations.end()) {
         return it->second;
     }
-    return config_.max_session_duration;  // Default max
+    return config_.max_session_duration; // Default max
 }
 
 // === Public utility methods ===
 
-void QodSessionManager::set_notification_handler(
-    std::shared_ptr<af::common::qod::INotificationDelivery> handler) {
+void QodSessionManager::set_notification_handler(std::shared_ptr<af::common::qod::INotificationDelivery> handler) {
     notification_handler_ = handler;
 }
 

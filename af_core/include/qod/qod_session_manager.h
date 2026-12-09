@@ -21,6 +21,7 @@
 #include <functional>
 #include <spdlog/spdlog.h>
 #include <unordered_set>
+#include <variant>
 #include "qod_state_manager.h"
 #include "ue_state_manager.h"
 #include "models/ue_state.h"
@@ -37,14 +38,29 @@ namespace qod {
  * @brief Configuration for QoD session management
  */
 struct QodSessionConfig {
-    std::chrono::seconds max_session_duration{86400};      // 24 hours default max
-    std::chrono::seconds min_session_duration{60};         // 1 minute min
-    std::chrono::seconds session_cleanup_interval{60};     // Cleanup check interval
-    std::chrono::seconds unavailable_session_ttl{360};     // TTL for unavailable sessions
-    bool enable_notifications{true};                       // Enable CloudEvents notifications
+    std::chrono::seconds max_session_duration{86400};           // 24 hours default max
+    std::chrono::seconds min_session_duration{60};              // 1 minute min
+    std::chrono::seconds session_cleanup_interval{60};          // Cleanup check interval
+    std::chrono::seconds unavailable_session_ttl{360};          // TTL for unavailable sessions
+    bool enable_notifications{true};                            // Enable CloudEvents notifications
     std::string api_base_url{"https://api.example.com/qod/v1"}; // Base URL for events
     std::unordered_map<std::string, std::chrono::seconds> qos_profile_max_durations;
 };
+
+/**
+ * @brief Why QodSessionManager::create_session() created no session
+ */
+enum class CreateSessionFailure {
+    INVALID_QOS_PROFILE,   ///< The profile is not supported
+    DURATION_OUT_OF_RANGE, ///< The duration is outside the profile's limits
+    NO_PROFILE_MAPPING,    ///< The profile has no QoS mapping
+    CONFLICT,              ///< The consumer has a REQUESTED or AVAILABLE session for the device and application server
+};
+
+/**
+ * @brief The session QodSessionManager::create_session() created, or why it created none
+ */
+using CreateSessionResult = std::variant<af::common::qod::QodSession, CreateSessionFailure>;
 
 /**
  * @brief Manages CAMARA QualityOnDemand sessions
@@ -57,10 +73,9 @@ public:
      * @param qod_state_manager Shared pointer to QoD state manager
      * @param config Configuration for QoD session management
      */
-    QodSessionManager(
-        std::shared_ptr<UeStateManager> ue_state_manager,
-        std::shared_ptr<QodStateManager> qod_state_manager,
-        const QodSessionConfig& config = QodSessionConfig{});
+    QodSessionManager(std::shared_ptr<UeStateManager> ue_state_manager,
+                      std::shared_ptr<QodStateManager> qod_state_manager,
+                      const QodSessionConfig& config = QodSessionConfig{});
 
     /**
      * @brief Destructor
@@ -89,9 +104,9 @@ public:
     /**
      * @brief Create a new QoD session
      * @param request Session creation request
-     * @return Created session or nullopt on failure
+     * @return The created session, or why none was created
      */
-    std::optional<af::common::qod::QodSession> create_session(const af::common::qod::CreateSessionRequest& request);
+    CreateSessionResult create_session(const af::common::qod::CreateSessionRequest& request);
 
     /**
      * @brief Get session information
@@ -99,9 +114,8 @@ public:
      * @param api_consumer_id API consumer ID for authorization
      * @return Session information or nullopt if not found/unauthorized
      */
-    std::optional<af::common::qod::QodSession> get_session(
-        const std::string& session_id,
-        const std::string& api_consumer_id);
+    std::optional<af::common::qod::QodSession> get_session(const std::string& session_id,
+                                                           const std::string& api_consumer_id);
 
     /**
      * @brief Delete a session
@@ -109,9 +123,7 @@ public:
      * @param api_consumer_id API consumer ID for authorization
      * @return true if successful, false otherwise
      */
-    bool delete_session(
-        const std::string& session_id,
-        const std::string& api_consumer_id);
+    bool delete_session(const std::string& session_id, const std::string& api_consumer_id);
 
     /**
      * @brief Extend session duration
@@ -120,8 +132,7 @@ public:
      * @return Updated session or nullopt on failure
      */
     std::optional<af::common::qod::QodSession> extend_session_duration(
-        const af::common::qod::ExtendSessionDurationRequest& request,
-        const std::string& api_consumer_id);
+        const af::common::qod::ExtendSessionDurationRequest& request, const std::string& api_consumer_id);
 
     /**
      * @brief Retrieve sessions for a device
@@ -140,20 +151,15 @@ public:
      * @param success Whether PCF session creation succeeded
      * @param error_message Error message if failed
      */
-    void handle_pcf_session_response(
-        const std::string& session_id,
-        const std::string& pcf_session_id,
-        bool success,
-        const std::string& error_message = "");
+    void handle_pcf_session_response(const std::string& session_id, const std::string& pcf_session_id, bool success,
+                                     const std::string& error_message = "");
 
     /**
      * @brief Handle PCF session termination notification
      * @param pcf_session_id PCF session ID
      * @param reason Termination reason
      */
-    void handle_pcf_session_terminated(
-        const std::string& pcf_session_id,
-        const std::string& reason);
+    void handle_pcf_session_terminated(const std::string& pcf_session_id, const std::string& reason);
 
     // === Notification Management ===
 
@@ -161,8 +167,7 @@ public:
      * @brief Set notification delivery handler
      * @param handler Notification delivery implementation
      */
-    void set_notification_handler(
-        std::shared_ptr<af::common::qod::INotificationDelivery> handler);
+    void set_notification_handler(std::shared_ptr<af::common::qod::INotificationDelivery> handler);
 
     /**
      * @brief Get all active sessions
@@ -190,8 +195,7 @@ public:
     void initializeLogger(spdlog::level::level_enum log_level = spdlog::level::info);
 
     // === Events ===
-    void handle_pdu_session_terminated_event(
-        const af::core::events::PduSessionTerminatedEvent& event);
+    void handle_pdu_session_terminated_event(const af::core::events::PduSessionTerminatedEvent& event);
 
 private:
     // === Internal Methods ===
@@ -208,8 +212,7 @@ private:
      * @param device QoD device specification
      * @return Resolved SUPI and PDU session info if found
      */
-    std::pair<std::optional<Supi>, std::optional<std::string>>
-        resolve_device(const af::common::qod::QodDevice& device);
+    std::pair<std::optional<Supi>, std::optional<std::string>> resolve_device(const af::common::qod::QodDevice& device);
 
     /**
      * @brief Create or update UE state in the UE State Manager
@@ -234,11 +237,12 @@ private:
      * @brief Check for conflicting sessions
      * @param device Device identifier
      * @param app_server Application server
+     * @param api_consumer_id API consumer whose sessions are checked
      * @return Session ID if conflict exists
      */
-    std::optional<std::string> check_session_conflict(
-        const af::common::qod::QodDevice& device,
-        const af::common::qod::ApplicationServer& app_server);
+    std::optional<std::string> check_session_conflict(const af::common::qod::QodDevice& device,
+                                                      const af::common::qod::ApplicationServer& app_server,
+                                                      const std::string& api_consumer_id);
 
     /**
      * @brief Apply session to PCF
@@ -262,10 +266,9 @@ private:
      * @param old_status Previous status
      * @param status_info Additional status information
      */
-    void send_status_change_notification(
-        const af::common::qod::QodSession& session,
-        af::common::qod::QosStatus old_status,
-        std::optional<af::common::qod::StatusInfo> status_info = std::nullopt);
+    void send_status_change_notification(const af::common::qod::QodSession& session,
+                                         af::common::qod::QosStatus old_status,
+                                         std::optional<af::common::qod::StatusInfo> status_info = std::nullopt);
 
     /**
      * @brief Cleanup expired and terminated sessions
@@ -299,9 +302,7 @@ private:
      * @param supi Resolved SUPI
      * @return PCF-compatible identifier
      */
-    nlohmann::json convert_device_to_pcf(
-        const af::common::qod::QodDevice& device,
-        const std::optional<Supi>& supi);
+    nlohmann::json convert_device_to_pcf(const af::common::qod::QodDevice& device, const std::optional<Supi>& supi);
 
     /**
      * @brief Build flow filters for PCF
@@ -340,9 +341,9 @@ private:
 
     // Supported QoS profiles (would be loaded from configuration)
     std::unordered_set<std::string> supported_profiles_{
-        "QOS_E", "QOS_S", "QOS_M", "QOS_L",  // Standard CAMARA profiles
-        "voice", "video", "game", "data",      // Custom profiles
-        "premium", "enterprise"                 // High bandwidth profiles
+        "QOS_E",   "QOS_S",     "QOS_M", "QOS_L", // Standard CAMARA profiles
+        "voice",   "video",     "game",  "data",  // Custom profiles
+        "premium", "enterprise"                   // High bandwidth profiles
     };
 };
 
