@@ -14,9 +14,7 @@
 namespace af {
 namespace qod {
 
-QodHandler::QodHandler(std::shared_ptr<QodSessionManager> session_manager)
-    : session_manager_(session_manager) {
-
+QodHandler::QodHandler(std::shared_ptr<QodSessionManager> session_manager) : session_manager_(session_manager) {
     // Setup logger
     initializeLogger(spdlog::level::debug);
 
@@ -40,9 +38,7 @@ void QodHandler::initializeLogger(spdlog::level::level_enum log_level) {
 
 // === CAMARA QoD API Handlers ===
 
-af::communication::MessagePtr QodHandler::handle_create_session(
-    const af::communication::MessagePtr& message) {
-
+af::communication::MessagePtr QodHandler::handle_create_session(const af::communication::MessagePtr& message) {
     logger_->info("Handling create session request");
 
     auto context = extract_context(message);
@@ -67,28 +63,27 @@ af::communication::MessagePtr QodHandler::handle_create_session(
             auto device_error = validate_device(request.device, context);
             if (device_error) {
                 logger_->error("Device validation error: {}", device_error.value());
-                return create_error_response(422,
-                    context.is_three_legged ? ErrorCode::UNNECESSARY_IDENTIFIER : ErrorCode::MISSING_IDENTIFIER,
+                return create_error_response(
+                    422, context.is_three_legged ? ErrorCode::UNNECESSARY_IDENTIFIER : ErrorCode::MISSING_IDENTIFIER,
                     *device_error, context.correlation_id);
             }
         } else if (!context.is_three_legged) {
             // 2-legged token requires device
             return create_error_response(422, ErrorCode::MISSING_IDENTIFIER,
-                "Device identifier is required for 2-legged authentication",
-                context.correlation_id);
+                                         "Device identifier is required for 2-legged authentication",
+                                         context.correlation_id);
         }
 
         // Parse application server (required)
         if (!request_json.contains("applicationServer")) {
-            return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                "applicationServer is required", context.correlation_id);
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "applicationServer is required",
+                                         context.correlation_id);
         }
         request.application_server = parse_application_server(request_json["applicationServer"]);
 
         auto server_error = validate_application_server(request.application_server);
         if (server_error) {
-            return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                *server_error, context.correlation_id);
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, *server_error, context.correlation_id);
         }
 
         // Parse ports (optional)
@@ -96,8 +91,7 @@ af::communication::MessagePtr QodHandler::handle_create_session(
             request.device_ports = parse_ports(request_json["devicePorts"]);
             auto ports_error = validate_ports(request.device_ports);
             if (ports_error) {
-                return create_error_response(400, ErrorCode::OUT_OF_RANGE,
-                    *ports_error, context.correlation_id);
+                return create_error_response(400, ErrorCode::OUT_OF_RANGE, *ports_error, context.correlation_id);
             }
         }
 
@@ -105,29 +99,28 @@ af::communication::MessagePtr QodHandler::handle_create_session(
             request.application_server_ports = parse_ports(request_json["applicationServerPorts"]);
             auto ports_error = validate_ports(request.application_server_ports);
             if (ports_error) {
-                return create_error_response(400, ErrorCode::OUT_OF_RANGE,
-                    *ports_error, context.correlation_id);
+                return create_error_response(400, ErrorCode::OUT_OF_RANGE, *ports_error, context.correlation_id);
             }
         }
 
         // Parse QoS profile (required)
         if (!request_json.contains("qosProfile")) {
-            return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                "qosProfile is required", context.correlation_id);
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "qosProfile is required",
+                                         context.correlation_id);
         }
         request.qos_profile = request_json["qosProfile"];
 
         // Parse duration (required)
         if (!request_json.contains("duration")) {
-            return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                "duration is required", context.correlation_id);
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "duration is required",
+                                         context.correlation_id);
         }
         request.duration = std::chrono::seconds(request_json["duration"].get<int>());
 
         auto duration_error = validate_duration(request.duration, request.qos_profile);
         if (duration_error) {
-            return create_error_response(400, ErrorCode::DURATION_OUT_OF_RANGE,
-                *duration_error, context.correlation_id);
+            return create_error_response(400, ErrorCode::DURATION_OUT_OF_RANGE, *duration_error,
+                                         context.correlation_id);
         }
 
         // Parse notification sink (optional)
@@ -140,8 +133,7 @@ af::communication::MessagePtr QodHandler::handle_create_session(
 
             auto sink_error = validate_sink(request.sink, request.sink_credential);
             if (sink_error) {
-                return create_error_response(400, ErrorCode::INVALID_SINK,
-                    *sink_error, context.correlation_id);
+                return create_error_response(400, ErrorCode::INVALID_SINK, *sink_error, context.correlation_id);
             }
         }
 
@@ -152,8 +144,8 @@ af::communication::MessagePtr QodHandler::handle_create_session(
             // Check reason for failure
             // TODO: Get more specific error from session manager
             return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                "Failed to create session - possible conflict with existing session",
-                context.correlation_id);
+                                         "Failed to create session - possible conflict with existing session",
+                                         context.correlation_id);
         }
 
         // Determine if device should be included in response
@@ -165,30 +157,25 @@ af::communication::MessagePtr QodHandler::handle_create_session(
         logger_->info("Session created successfully: {}", session->session_id);
 
         return create_success_response(response_json, 201, context.correlation_id);
-    }
-    catch (const nlohmann::json::parse_error& e) {
+    } catch (const nlohmann::json::parse_error& e) {
         logger_->error("JSON parse error: {}", e.what());
-        return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-            "Invalid JSON in request body", context.correlation_id);
-    }
-    catch (const std::exception& e) {
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Invalid JSON in request body",
+                                     context.correlation_id);
+    } catch (const std::exception& e) {
         logger_->error("Error handling create session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR",
-            "Internal server error", context.correlation_id);
+        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
     }
 }
 
-af::communication::MessagePtr QodHandler::handle_get_session(
-    const af::communication::MessagePtr& message) {
-
+af::communication::MessagePtr QodHandler::handle_get_session(const af::communication::MessagePtr& message) {
     logger_->info("Handling get session request");
 
     auto context = extract_context(message);
     auto session_id = extract_session_id(message);
 
     if (session_id.empty()) {
-        return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-            "Session ID is required", context.correlation_id);
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Session ID is required",
+                                     context.correlation_id);
     }
 
     try {
@@ -196,13 +183,11 @@ af::communication::MessagePtr QodHandler::handle_get_session(
         auto session = session_manager_->get_session(session_id, context.api_consumer_id);
 
         if (!session) {
-            return create_error_response(404, ErrorCode::NOT_FOUND,
-                "Session not found", context.correlation_id);
+            return create_error_response(404, ErrorCode::NOT_FOUND, "Session not found", context.correlation_id);
         }
 
         // Determine if device should be included in response
-        bool include_device = session->device.has_value() &&
-                             session->device_response.has_value();
+        bool include_device = session->device.has_value() && session->device_response.has_value();
 
         // Convert to JSON response
         auto response_json = session_to_json(*session, include_device);
@@ -210,25 +195,21 @@ af::communication::MessagePtr QodHandler::handle_get_session(
         logger_->info("Session retrieved successfully: {}", session_id);
 
         return create_success_response(response_json, 200, context.correlation_id);
-    }
-    catch (const std::exception& e) {
+    } catch (const std::exception& e) {
         logger_->error("Error handling get session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR",
-            "Internal server error", context.correlation_id);
+        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
     }
 }
 
-af::communication::MessagePtr QodHandler::handle_delete_session(
-    const af::communication::MessagePtr& message) {
-
+af::communication::MessagePtr QodHandler::handle_delete_session(const af::communication::MessagePtr& message) {
     logger_->info("Handling delete session request");
 
     auto context = extract_context(message);
     auto session_id = extract_session_id(message);
 
     if (session_id.empty()) {
-        return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-            "Session ID is required", context.correlation_id);
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Session ID is required",
+                                     context.correlation_id);
     }
 
     try {
@@ -236,8 +217,7 @@ af::communication::MessagePtr QodHandler::handle_delete_session(
         bool deleted = session_manager_->delete_session(session_id, context.api_consumer_id);
 
         if (!deleted) {
-            return create_error_response(400, ErrorCode::NOT_FOUND,
-                "Session deletion failed", context.correlation_id);
+            return create_error_response(400, ErrorCode::NOT_FOUND, "Session deletion failed", context.correlation_id);
         }
 
         logger_->info("Session deleted successfully: {}", session_id);
@@ -252,25 +232,21 @@ af::communication::MessagePtr QodHandler::handle_delete_session(
         response->metadata["x-correlator"] = context.correlation_id;
 
         return response;
-    }
-    catch (const std::exception& e) {
+    } catch (const std::exception& e) {
         logger_->error("Error handling delete session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR",
-            "Internal server error", context.correlation_id);
+        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
     }
 }
 
-af::communication::MessagePtr QodHandler::handle_extend_session(
-    const af::communication::MessagePtr& message) {
-
+af::communication::MessagePtr QodHandler::handle_extend_session(const af::communication::MessagePtr& message) {
     logger_->info("Handling extend session request");
 
     auto context = extract_context(message);
     auto session_id = extract_session_id(message);
 
     if (session_id.empty()) {
-        return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-            "Session ID is required", context.correlation_id);
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Session ID is required",
+                                     context.correlation_id);
     }
 
     try {
@@ -285,8 +261,8 @@ af::communication::MessagePtr QodHandler::handle_extend_session(
         request.session_id = session_id;
 
         if (!request_json.contains("requestedAdditionalDuration")) {
-            return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-                "requestedAdditionalDuration is required", context.correlation_id);
+            return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "requestedAdditionalDuration is required",
+                                         context.correlation_id);
         }
 
         request.requested_additional_duration =
@@ -294,8 +270,8 @@ af::communication::MessagePtr QodHandler::handle_extend_session(
 
         if (request.requested_additional_duration.count() < 1) {
             return create_error_response(400, ErrorCode::OUT_OF_RANGE,
-                "requestedAdditionalDuration must be at least 1 second",
-                context.correlation_id);
+                                         "requestedAdditionalDuration must be at least 1 second",
+                                         context.correlation_id);
         }
 
         // Extend session via manager
@@ -306,26 +282,25 @@ af::communication::MessagePtr QodHandler::handle_extend_session(
             // Try to get session to determine specific error
             auto existing = session_manager_->get_session(session_id, context.api_consumer_id);
             if (!existing) {
-                return create_error_response(404, ErrorCode::NOT_FOUND,
-                    "Session not found", context.correlation_id);
+                return create_error_response(404, ErrorCode::NOT_FOUND, "Session not found", context.correlation_id);
             }
 
             if (existing->qos_status != af::common::qod::QosStatus::AVAILABLE) {
-                return create_error_response(409, ErrorCode::SESSION_EXTENSION_NOT_ALLOWED,
+                return create_error_response(
+                    409, ErrorCode::SESSION_EXTENSION_NOT_ALLOWED,
                     "Extending the session duration is not allowed in the current state (" +
-                    af::common::qod::QodTypeUtils::qos_status_to_string(existing->qos_status) +
-                    "). The session must be in the AVAILABLE state.",
+                        af::common::qod::QodTypeUtils::qos_status_to_string(existing->qos_status) +
+                        "). The session must be in the AVAILABLE state.",
                     context.correlation_id);
             }
 
             return create_error_response(400, ErrorCode::DURATION_OUT_OF_RANGE,
-                "Extension would exceed maximum duration for QoS profile",
-                context.correlation_id);
+                                         "Extension would exceed maximum duration for QoS profile",
+                                         context.correlation_id);
         }
 
         // Determine if device should be included in response
-        bool include_device = session->device.has_value() &&
-                             session->device_response.has_value();
+        bool include_device = session->device.has_value() && session->device_response.has_value();
 
         // Convert to JSON response
         auto response_json = session_to_json(*session, include_device);
@@ -333,22 +308,17 @@ af::communication::MessagePtr QodHandler::handle_extend_session(
         logger_->info("Session extended successfully: {}", session_id);
 
         return create_success_response(response_json, 200, context.correlation_id);
-    }
-    catch (const nlohmann::json::parse_error& e) {
+    } catch (const nlohmann::json::parse_error& e) {
         logger_->error("JSON parse error: {}", e.what());
-        return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-            "Invalid JSON in request body", context.correlation_id);
-    }
-    catch (const std::exception& e) {
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Invalid JSON in request body",
+                                     context.correlation_id);
+    } catch (const std::exception& e) {
         logger_->error("Error handling extend session: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR",
-            "Internal server error", context.correlation_id);
+        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
     }
 }
 
-af::communication::MessagePtr QodHandler::handle_retrieve_sessions(
-    const af::communication::MessagePtr& message) {
-
+af::communication::MessagePtr QodHandler::handle_retrieve_sessions(const af::communication::MessagePtr& message) {
     logger_->info("Handling retrieve sessions request");
 
     auto context = extract_context(message);
@@ -370,7 +340,8 @@ af::communication::MessagePtr QodHandler::handle_retrieve_sessions(
                 // Validate device based on token type
                 auto device_error = validate_device(request.device, context);
                 if (device_error) {
-                    return create_error_response(422,
+                    return create_error_response(
+                        422,
                         context.is_three_legged ? ErrorCode::UNNECESSARY_IDENTIFIER : ErrorCode::MISSING_IDENTIFIER,
                         *device_error, context.correlation_id);
                 }
@@ -378,8 +349,8 @@ af::communication::MessagePtr QodHandler::handle_retrieve_sessions(
         } else if (!context.is_three_legged) {
             // 2-legged token requires device
             return create_error_response(422, ErrorCode::MISSING_IDENTIFIER,
-                "Device identifier is required for 2-legged authentication",
-                context.correlation_id);
+                                         "Device identifier is required for 2-legged authentication",
+                                         context.correlation_id);
         }
 
         // Retrieve sessions via manager
@@ -388,33 +359,27 @@ af::communication::MessagePtr QodHandler::handle_retrieve_sessions(
         // Convert to JSON array response
         nlohmann::json response_json = nlohmann::json::array();
         for (const auto& session : sessions) {
-            bool include_device = session.device.has_value() &&
-                                 session.device_response.has_value();
+            bool include_device = session.device.has_value() && session.device_response.has_value();
             response_json.push_back(session_to_json(session, include_device));
         }
 
         logger_->info("Retrieved {} sessions for device", sessions.size());
 
         return create_success_response(response_json, 200, context.correlation_id);
-    }
-    catch (const nlohmann::json::parse_error& e) {
+    } catch (const nlohmann::json::parse_error& e) {
         logger_->error("JSON parse error: {}", e.what());
-        return create_error_response(400, ErrorCode::INVALID_ARGUMENT,
-            "Invalid JSON in request body", context.correlation_id);
-    }
-    catch (const std::exception& e) {
+        return create_error_response(400, ErrorCode::INVALID_ARGUMENT, "Invalid JSON in request body",
+                                     context.correlation_id);
+    } catch (const std::exception& e) {
         logger_->error("Error handling retrieve sessions: {}", e.what());
-        return create_error_response(500, "INTERNAL_ERROR",
-            "Internal server error", context.correlation_id);
+        return create_error_response(500, "INTERNAL_ERROR", "Internal server error", context.correlation_id);
     }
 }
 
 // === Validation Methods ===
 
-std::optional<std::string> QodHandler::validate_device(
-    const std::optional<af::common::qod::QodDevice>& device,
-    const QodRequestContext& context) {
-
+std::optional<std::string> QodHandler::validate_device(const std::optional<af::common::qod::QodDevice>& device,
+                                                       const QodRequestContext& context) {
     if (context.is_three_legged && device) {
         return "Device must not be provided with 3-legged authentication";
     }
@@ -444,8 +409,8 @@ std::optional<std::string> QodHandler::validate_device(
         }
 
         // Ensure at least one identifier is provided
-        if (!device->phone_number && !device->ipv4_address &&
-            !device->ipv6_address && !device->network_access_identifier) {
+        if (!device->phone_number && !device->ipv4_address && !device->ipv6_address &&
+            !device->network_access_identifier) {
             return "At least one device identifier must be provided";
         }
     }
@@ -455,7 +420,6 @@ std::optional<std::string> QodHandler::validate_device(
 
 std::optional<std::string> QodHandler::validate_application_server(
     const af::common::qod::ApplicationServer& app_server) {
-
     if (app_server.is_empty()) {
         return "Application server must have at least one IP address";
     }
@@ -465,9 +429,7 @@ std::optional<std::string> QodHandler::validate_application_server(
     return std::nullopt;
 }
 
-std::optional<std::string> QodHandler::validate_ports(
-    const std::optional<af::common::qod::PortsSpec>& ports) {
-
+std::optional<std::string> QodHandler::validate_ports(const std::optional<af::common::qod::PortsSpec>& ports) {
     if (!ports) {
         return std::nullopt;
     }
@@ -492,10 +454,8 @@ std::optional<std::string> QodHandler::validate_ports(
     return std::nullopt;
 }
 
-std::optional<std::string> QodHandler::validate_duration(
-    std::chrono::seconds duration,
-    const std::string& qos_profile) {
-
+std::optional<std::string> QodHandler::validate_duration(std::chrono::seconds duration,
+                                                         const std::string& qos_profile) {
     if (duration.count() < 1) {
         return "Duration must be at least 1 second";
     }
@@ -506,10 +466,8 @@ std::optional<std::string> QodHandler::validate_duration(
     return std::nullopt;
 }
 
-std::optional<std::string> QodHandler::validate_sink(
-    const std::optional<std::string>& sink,
-    const std::optional<af::common::qod::SinkCredential>& credential) {
-
+std::optional<std::string> QodHandler::validate_sink(const std::optional<std::string>& sink,
+                                                     const std::optional<af::common::qod::SinkCredential>& credential) {
     if (!sink) {
         return std::nullopt;
     }
@@ -651,8 +609,7 @@ std::optional<af::common::qod::SinkCredential> QodHandler::parse_sink_credential
             std::tm tm = {};
             std::stringstream ss(time_str);
             ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-            credential.access_token_expires_utc =
-                std::chrono::system_clock::from_time_t(std::mktime(&tm));
+            credential.access_token_expires_utc = std::chrono::system_clock::from_time_t(std::mktime(&tm));
         }
 
         if (json.contains("accessTokenType")) {
@@ -672,10 +629,7 @@ std::optional<af::common::qod::SinkCredential> QodHandler::parse_sink_credential
     return credential;
 }
 
-nlohmann::json QodHandler::session_to_json(
-    const af::common::qod::QodSession& session,
-    bool include_device) {
-
+nlohmann::json QodHandler::session_to_json(const af::common::qod::QodSession& session, bool include_device) {
     nlohmann::json result;
 
     // Session ID and status
@@ -800,34 +754,18 @@ nlohmann::json QodHandler::device_to_json(const af::common::qod::QodDevice& devi
 
 // === Error Response Methods ===
 
-af::communication::MessagePtr QodHandler::create_error_response(
-    int status,
-    const std::string& code,
-    const std::string& message,
-    const std::string& correlation_id) {
-
+af::communication::MessagePtr QodHandler::create_error_response(int status, const std::string& code,
+                                                                const std::string& message,
+                                                                const std::string& correlation_id) {
     // Use common helper for response creation
-    return common::handlers::ServiceHandlerHelpers::create_error_response(
-        status,
-        code,
-        message,
-        correlation_id,
-        logger_
-    );
+    return common::handlers::ServiceHandlerHelpers::create_error_response(status, code, message, correlation_id,
+                                                                          logger_);
 }
 
-af::communication::MessagePtr QodHandler::create_success_response(
-    const nlohmann::json& data,
-    int status,
-    const std::string& correlation_id) {
-
+af::communication::MessagePtr QodHandler::create_success_response(const nlohmann::json& data, int status,
+                                                                  const std::string& correlation_id) {
     // Use common helper for response creation
-    return common::handlers::ServiceHandlerHelpers::create_success_response(
-        data,
-        status,
-        correlation_id,
-        logger_
-    );
+    return common::handlers::ServiceHandlerHelpers::create_success_response(data, status, correlation_id, logger_);
 }
 
 QodRequestContext QodHandler::extract_context(const af::communication::MessagePtr& message) {
