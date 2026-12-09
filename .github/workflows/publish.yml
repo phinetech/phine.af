@@ -1,10 +1,10 @@
 name: Publish Images
 
 # Called from ci.yml after the full pipeline passes (branch pushes to
-# main/develop), or triggered directly by a version tag push.
+# main), or triggered directly by a version tag push.
 # Direct tag pushes bypass the CI gate but include a branch-containment
 # check that refuses to publish if the tagged commit isn't reachable from
-# main or develop — catching accidental tagging of unreviewed branches
+# main — catching accidental tagging of unreviewed branches
 # without paying for a full pipeline re-run.
 
 on:
@@ -47,19 +47,18 @@ jobs:
           fetch-depth: 0
 
       # Guard for direct tag pushes : refuse to publish if the
-      # tagged commit isn't reachable from origin/main or origin/develop,
+      # tagged commit isn't reachable from origin/main,
       # catching the "tagged a random branch" mistake without re-running CI.
-      - name: Verify tag commit is on main or develop
+      - name: Verify tag commit is on main
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         run: |
-          git fetch origin main develop
+          git fetch origin main
           COMMIT="${{ github.sha }}"
-          if ! git merge-base --is-ancestor "$COMMIT" origin/main && \
-             ! git merge-base --is-ancestor "$COMMIT" origin/develop; then
-            echo "::error::Tag commit $COMMIT is not reachable from origin/main or origin/develop. Refusing to publish."
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "::error::Tag commit $COMMIT is not reachable from origin/main. Refusing to publish."
             exit 1
           fi
-          echo "Commit $COMMIT is reachable from main/develop — proceeding."
+          echo "Commit $COMMIT is reachable from main — proceeding."
 
       - name: Determine image tag
         id: tag
