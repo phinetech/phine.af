@@ -18,6 +18,13 @@ af_core:
     server_address: "0.0.0.0"
     server_port: "50051"
 
+  # qod:
+  #   # Optional: override built-in qosProfile mappings or add new profile names
+  #   # (see docs/reference/configuration-reference.md#qos-profiles):
+  #   qos_profiles:
+  #     premium: {5qi: 7, gbr: true, priority_level: 6, guaranteed_ul: "5 Mbps",
+  #               guaranteed_dl: "5 Mbps", max_ul: "10 Mbps", max_dl: "10 Mbps"}
+
 # Southbound PCF Handler
 pcf_handler:
   enabled: true

@@ -143,6 +143,7 @@ set(LIB_SOURCES
     src/qod/qod_notification_manager.cpp
     src/qod/qod_session_manager.cpp
     src/qod/qod_state_manager.cpp
+    src/qod/qos_profile_config.cpp
     src/qod/qod_handler.cpp
     src/qod/qod_rest_adapter.cpp
     src/rest_router.cpp

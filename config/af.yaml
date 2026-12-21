@@ -26,6 +26,22 @@ af_core:
     enable_notifications: true
     api_base_url: "https://api.example.com/quality-on-demand/v1"
 
+    # Optional: override built-in qosProfile mappings or add new profile names.
+    # A listed profile replaces the built-in one of the same name as a whole.
+    # See docs/reference/configuration-reference.md#qos-profiles.
+    # qos_profiles:
+    #   QOS_L:
+    #     5qi: 4                    # required, 1-255; sent on N5 as qosReference
+    #     gbr: true                 # required
+    #     priority_level: 5         # optional, 1-16; sent on N5 as resPrio
+    #     packet_delay_budget: 300  # optional, ms
+    #     packet_error_rate: 1e-6   # optional
+    #     guaranteed_ul: "2 Mbps"   # GBR only; sent as mirBwUl
+    #     guaranteed_dl: "2 Mbps"   # GBR only; sent as mirBwDl
+    #     max_ul: "5 Mbps"          # sent as marBwUl (required for GBR)
+    #     max_dl: "5 Mbps"          # sent as marBwDl (required for GBR)
+    #     max_duration: 28800       # optional, s; per-profile session limit
+
 # Southbound PCF Handler
 pcf_handler:
   enabled: true

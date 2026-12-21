@@ -29,6 +29,11 @@ af_core:
     unavailable_session_ttl: 360
     enable_notifications: true
     api_base_url: "https://api.example.com/quality-on-demand/v1"
+    # Optional: override built-in qosProfile mappings or add new profile names
+    # (see docs/reference/configuration-reference.md#qos-profiles):
+    # qos_profiles:
+    #   premium: {5qi: 7, gbr: true, priority_level: 6, guaranteed_ul: "5 Mbps",
+    #             guaranteed_dl: "5 Mbps", max_ul: "10 Mbps", max_dl: "10 Mbps"}
 
 # Southbound PCF Handler — in-process (direct) in bundled mode.
 # The SBI hop to the free5GC PCF (192.168.70.139) is HTTP via HttpPcfGateway.
