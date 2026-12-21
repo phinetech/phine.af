@@ -18,6 +18,7 @@ endif()
 
 add_executable(af_core_unit_tests
     test_ue_key.cpp
+    test_qos_profile_config.cpp
 )
 
 target_include_directories(af_core_unit_tests PRIVATE

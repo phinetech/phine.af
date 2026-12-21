@@ -40,7 +40,6 @@ public:
      */
     void initialize_default_mappings();
 
-
     /**
      * @brief Add a new QoD session
      * @param session The QoD session to add
@@ -95,9 +94,8 @@ public:
      * @param status_info Optional additional status information.
      * @return True if the session was found and updated.
      */
-    bool update_session_status(const std::string& session_id,
-        af::common::qod::QosStatus new_status,
-        std::optional<af::common::qod::StatusInfo> status_info = std::nullopt);
+    bool update_session_status(const std::string& session_id, af::common::qod::QosStatus new_status,
+                               std::optional<af::common::qod::StatusInfo> status_info = std::nullopt);
 
     /**
      * @brief Retrieves a session associated with a specific SUPI and PDU session ID.
@@ -105,9 +103,8 @@ public:
      * @param pdu_session_id The PDU session ID to match.
      * @return An optional QoD session if found, std::nullopt otherwise.
      */
-    std::optional<af::common::qod::QodSession> get_session_by_pdu_session(
-        const Supi& supi,
-        const std::string& pdu_session_id) const;
+    std::optional<af::common::qod::QodSession> get_session_by_pdu_session(const Supi& supi,
+                                                                          const std::string& pdu_session_id) const;
 
     /**
      * @brief Retrieves all sessions that have expired based on the current time and a grace period.
@@ -116,28 +113,25 @@ public:
      * @return A vector of expired QoD sessions.
      */
     std::vector<af::common::qod::QodSession> get_expired_sessions(
-        const std::chrono::system_clock::time_point& current_time,
-        const std::chrono::seconds& grace_period) const;
+        const std::chrono::system_clock::time_point& current_time, const std::chrono::seconds& grace_period) const;
 
     /**
      * @brief Update PCF session ID to QoD Session ID
      */
-    void update_pcf_session_map(std::string pcf_session_id, std::string qod_session_id);
+    void update_pcf_session_map(const std::string& pcf_session_id, const std::string& qod_session_id);
 
     /**
      * @brief Retrieves a session associated with a PCF session ID.
      * @param pcf_session_id The PCF session ID to match.
      * @return An optional QoD session if found, std::nullopt otherwise.
      */
-    std::optional<af::common::qod::QodSession> get_session_by_pcf_session_id(
-        const std::string& pcf_session_id) const;
+    std::optional<af::common::qod::QodSession> get_session_by_pcf_session_id(const std::string& pcf_session_id) const;
 
     /**
      * @brief Remove PCF to QoD mapping
      * @return True if the session was found and removed.
      */
-    bool remove_pcf_to_qod_session_mapping(
-        const std::string& pcf_session_id);
+    bool remove_pcf_to_qod_session_mapping(const std::string& pcf_session_id);
 
     // === QoS Profile Mapping ===
 
@@ -146,18 +140,21 @@ public:
      * @param qos_profile QoS profile name
      * @return Mapping configuration or nullopt if not found
      */
-    std::optional<af::common::qod::QosProfileMapping> get_qos_profile_mapping(
-        const std::string& qos_profile);
+    std::optional<af::common::qod::QosProfileMapping> get_qos_profile_mapping(const std::string& qos_profile);
 
     /**
      * @brief Register custom QoS profile mapping
      * @param profile_name Profile name
      * @param mapping Mapping configuration
      */
-    void register_qos_profile(const std::string& profile_name,
-                              const af::common::qod::QosProfileMapping& mapping);
-private:
+    void register_qos_profile(const std::string& profile_name, const af::common::qod::QosProfileMapping& mapping);
 
+    /**
+     * @brief Names of all QoS profiles with a mapping (built-in and registered), sorted
+     */
+    std::vector<std::string> qos_profile_names() const;
+
+private:
     /**
      * @brief Initialize logger
      */
@@ -217,7 +214,6 @@ private:
 
     // Logger
     std::shared_ptr<spdlog::logger> logger_;
-
 };
 
 } // namespace qod

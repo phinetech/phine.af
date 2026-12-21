@@ -26,6 +26,7 @@
 #include "qod/qod_session_manager.h"
 #include "qod/qod_handler.h"
 #include "qod/qod_notification_manager.h"
+#include "qod/qos_profile_config.h"
 #include "events/event_dispatcher.h"
 
 // REST routing includes
@@ -76,32 +77,39 @@ public:
      * @param message The incoming message
      * @return Response message
      */
-    af::communication::MessagePtr process_message(
-        const af::communication::MessagePtr& message);
+    af::communication::MessagePtr process_message(const af::communication::MessagePtr& message);
 
     /**
      * @brief Get the RequestRouter instance
      * @return Shared pointer to RequestRouter
      */
-    std::shared_ptr<RequestRouter> get_request_router() const { return request_router_; }
+    std::shared_ptr<RequestRouter> get_request_router() const {
+        return request_router_;
+    }
 
     /**
      * @brief Get the PolicyManager instance
      * @return Shared pointer to PolicyManager
      */
-    std::shared_ptr<PolicyManager> get_policy_manager() const { return policy_manager_; }
+    std::shared_ptr<PolicyManager> get_policy_manager() const {
+        return policy_manager_;
+    }
 
     /**
      * @brief Get the SubscriptionManager instance
      * @return Shared pointer to SubscriptionManager
      */
-    std::shared_ptr<SubscriptionManager> get_subscription_manager() const { return subscription_manager_; }
+    std::shared_ptr<SubscriptionManager> get_subscription_manager() const {
+        return subscription_manager_;
+    }
 
     /**
      * @brief Get the QodSessionManager instance
      * @return Shared pointer to QodSessionManager
      */
-    std::shared_ptr<af::qod::QodSessionManager> get_qod_session_manager() const { return qod_session_manager_; }
+    std::shared_ptr<af::qod::QodSessionManager> get_qod_session_manager() const {
+        return qod_session_manager_;
+    }
 
     /**
      * @brief Get the communication services map
@@ -116,7 +124,9 @@ public:
      * @brief Get the configured destination used to reach the PCF handler.
      * @return Destination string for the PCF handler.
      */
-    const std::string& get_pcf_destination() const { return pcf_destination_; }
+    const std::string& get_pcf_destination() const {
+        return pcf_destination_;
+    }
 
     /**
      * @brief Initialize the component's logger
@@ -128,6 +138,7 @@ private:
     // Configuration
     std::string config_path_;
     af::config::AppConfig app_config_{};
+    af::qod::ConfiguredQosProfiles qos_profiles_{}; // af_core.qod.qos_profiles
     std::string pcf_destination_{"pcf_handler:50055"};
 
     std::shared_ptr<af::core::events::EventDispatcher> event_dispatcher_;

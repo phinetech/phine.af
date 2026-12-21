@@ -546,6 +546,8 @@ docker compose -f $COMPOSE_FILE $COMPOSE_PROFILES down --rmi all
 
 The request file used in this tutorial references `premium`, but the following profiles are also available.
 
+These are the built-in values. They can be overridden, and new profiles added, in the `af_core.qod.qos_profiles` block of the AF configuration; see [QoS profiles](../reference/configuration-reference.md#qos-profiles).
+
 <details>
 <summary><b>Available QoS profiles</b></summary>
 
